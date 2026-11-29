@@ -14,8 +14,8 @@
     copia vieja nunca vio, el navegador no tiene de dónde sacarla y va a la
     red, aunque siga activo el trabajador de servicio anterior.
   -->
-  <link rel="stylesheet" href="assets/estilos.css?v=47" />
-  <link rel="stylesheet" href="assets/panel.css?v=47" />
+  <link rel="stylesheet" href="assets/estilos.css?v=51" />
+  <link rel="stylesheet" href="assets/panel.css?v=51" />
   <!-- Mismo truco que en el boleto: aplica el tema guardado antes del
        primer pintado, para que no parpadee del tema de siempre al elegido. -->
   <script>
@@ -73,7 +73,7 @@
              vista contra el que diga quien esté ayudando por teléfono, sin
              tener que abrir las herramientas de desarrollador. Súbelo junto
              con el ?v= y el CACHE de sw.js, no por separado. -->
-        <p class="version-panel" title="Versión del panel, para comparar si alguien ve una copia vieja">v47</p>
+        <p class="version-panel" title="Versión del panel, para comparar si alguien ve una copia vieja">v51</p>
         <button class="pestana activa" data-panel="paneSorteo">
           <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M4 9a8 8 0 0 1 16 0" /><path d="M7 12a5 5 0 0 1 10 0" /><circle cx="12" cy="12" r="1.6" /><path d="M12 13.5V20" /><path d="M9 20h6" /></svg>
           <span>Sorteo</span>
@@ -628,6 +628,65 @@
       </details>
 
       <details class="bloque">
+        <summary><strong>Cómo aplazar un sorteo que ya se anunció</strong></summary>
+        <p class="nota">
+          Si las ventas no cerraron o algo se atrasó, la hora del sorteo se
+          mueve desde aquí. Los boletos ya repartidos siguen valiendo: el
+          papel no lleva impresa la hora, solo los números y el código.
+        </p>
+        <ol class="guia-pasos">
+          <li>
+            <span class="icono-paso icono-tocar" aria-hidden="true"></span>
+            <div>
+              <strong>En «Rifas», busca la rifa y toca «Cambiar fecha».</strong>
+              <p class="nota">El botón solo aparece mientras la rifa no tenga
+                ganador. Ya revelado el folio, la fecha deja de moverse: a
+                partir de ahí sería cambiar cuándo pasó algo que ya pasó.</p>
+            </div>
+          </li>
+          <li>
+            <span class="icono-paso icono-reloj" aria-hidden="true"></span>
+            <div>
+              <strong>Escribe el día y la hora nuevos, y guarda.</strong>
+              <p class="nota">El campo viene con la hora que tiene ahora, para
+                que veas contra qué la estás cambiando. Se escribe en hora de
+                aquí, la misma que usas al crear una rifa.</p>
+            </div>
+          </li>
+          <li>
+            <span class="icono-paso icono-candado" aria-hidden="true"></span>
+            <div>
+              <strong>A nadie le llega un aviso: tú decides cómo avisar.</strong>
+              <p class="nota">Lo único que cambia solo es la cuenta regresiva de
+                la pantalla que ve quien escaneó su boleto, que pasa a apuntar a
+                la hora nueva. No se manda ningún mensaje ni notificación.
+                Avisar por tu grupo o por donde acostumbres sigue siendo cosa
+                tuya.</p>
+            </div>
+          </li>
+          <li>
+            <span class="icono-paso icono-reloj" aria-hidden="true"></span>
+            <div>
+              <strong>Si la rifa ya estaba al aire, aplazarla la baja del aire.</strong>
+              <p class="nota">La pantalla de «en vivo» no enseña ningún reloj,
+                solo el tambor. Si se quedara al aire, el aplazamiento no se
+                vería por ningún lado. Así que vuelve a «en espera» y el
+                cronómetro reaparece solo en el teléfono de cada quien. A la
+                hora nueva la vuelves a abrir como siempre.</p>
+            </div>
+          </li>
+          <li>
+            <span class="icono-paso icono-escribir" aria-hidden="true"></span>
+            <div>
+              <strong>Queda anotado de qué hora a qué hora se movió.</strong>
+              <p class="nota">Por si después hay que explicar por qué el sorteo
+                salió a una hora distinta de la que se anunció.</p>
+            </div>
+          </li>
+        </ol>
+      </details>
+
+      <details class="bloque">
         <summary><strong>Cómo corregir o cambiar una rifa después</strong></summary>
         <p class="nota">
           Nada de esto toca los números, los códigos ni al ganador — son
@@ -786,8 +845,8 @@
     </div>
   </main>
 
-  <script src="assets/config.js?v=47"></script>
+  <script src="assets/config.js?v=51"></script>
   <script src="vendor/qrcode.js"></script>
-  <script src="assets/panel.js?v=47"></script>
+  <script src="assets/panel.js?v=51"></script>
 </body>
 </html>

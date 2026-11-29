@@ -154,6 +154,28 @@
     if (hayResultado() && estado.estado !== 'revelado' && estado.estado !== 'cerrado') { return; }
     estadoActual = estado;
 
+    // La hora del sorteo se puede MOVER mientras esta pantalla está abierta:
+    // el panel tiene «Cambiar fecha» para cuando hay que aplazar. Sin esto,
+    // `fechaSorteo` solo se leía al arrancar (`adoptarRifa`) y ni el sondeo
+    // ni el canal en vivo la tocaban, así que quien ya tenía el boleto
+    // abierto seguía viendo la cuenta regresiva vieja hasta recargar —y
+    // aplazar existe precisamente para corregir ESOS relojes—.
+    //
+    // Se repinta el texto de la fecha a mano en vez de llamar a
+    // `pintarEncabezado()`, que además reinicia los folios y borraría el
+    // número ganador ya resaltado. El cronómetro sí se repinta entero: lee
+    // `fechaSorteo` cada segundo, pero esperar a ese segundo se ve como un
+    // tirón.
+    if (estado.fecha_sorteo) {
+      var movida = new Date(estado.fecha_sorteo);
+      if (!isNaN(movida.getTime()) && movida.getTime() !== fechaSorteo.getTime()) {
+        fechaSorteo = movida;
+        $('fechaTexto').textContent = formatearFecha();
+        $('fechaTexto2').textContent = formatearFecha();
+        pintarCronometro();
+      }
+    }
+
     if (hayResultado()) {
       // Una rifa se puede cerrar sin haber revelado a nadie. Pasa de verdad:
       // se suspende, se pospone, o simplemente se cierra. Decirle «no ganaste»

@@ -1439,6 +1439,385 @@ await ctxD.close();
   await ctxP.close();
 }
 
+// --------------------------------------------- MOVER LA FECHA DEL SORTEO ----
+// Nació de un aplazamiento de verdad: la rifa del 21 de noviembre de 2026 se
+// sorteó el 25, cuatro días tarde, porque las ventas no cerraban. Los boletos
+// ya estaban repartidos y el cronómetro del participante decía «Ya pasó»
+// durante esos cuatro días, sin forma de corregirlo desde ningún lado.
+//
+// Lo que se prueba aquí es lo que el cliente pidió, con sus dos mitades: que
+// el cronómetro SÍ cambie, y que no se mande ningún aviso. Y sobre todo que
+// la hora no se corra: esto cruza zona horaria y campo `datetime-local`, que
+// es justo donde este proyecto ya se equivocó una vez.
+{
+  console.log('\n== Mover la fecha del sorteo ==');
+  const ctxM = await navegador.newContext({ serviceWorkers: 'block' });
+  const pm = await ctxM.newPage();
+  const errM = [];
+  pm.on('pageerror', (e) => errM.push(String(e)));
+  await pm.goto(BASE + '/panel.html');
+  await pm.fill('#clave', 'secreta');
+  await pm.click('#btnEntrar');
+  await pm.waitForSelector('#pestanas:not([hidden])', { timeout: 15000 });
+  await pm.click('.pestana[data-panel="paneRifas"]');
+  await pm.waitForSelector('#listaRifas .rifa');
+
+  const tarjeta = (nombre) => pm.locator('.rifa', { hasText: nombre });
+
+  // --- Una rifa ya revelada NO se mueve: ahí ya pasó lo que pasó ---
+  ok('una rifa con ganador no ofrece siquiera el botón de cambiar fecha',
+     (await tarjeta('Rifa de estreno').getByText('Cambiar fecha').count()) === 0);
+
+  // Una rifa CERRADA sin ganador tampoco. Existe de verdad —se suspende, se
+  // pospone, o simplemente se cierra— y es el caso traicionero: la pantalla
+  // del participante trata `cerrado` como final, deja de preguntar al
+  // servidor y se queda en «Rifa cerrada». Moverle la fecha cambiaría el
+  // dato sin mover ni un reloj, y encima parecería que funcionó.
+  ok('una rifa cerrada sin ganador tampoco ofrece el botón',
+     (await tarjeta('Rifa suspendida').getByText('Cambiar fecha').count()) === 0);
+
+  // Y el servidor la rechaza aunque alguien llame sin pasar por el botón.
+  const rechazo = await fetch(BASE + '/functions/v1/sorteo', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      accion: 'mover_sorteo', rifa: 'suspendida', clave: 'secreta',
+      fecha_sorteo: '2027-06-01T18:00:00.000Z',
+    }),
+  });
+  const dichoRechazo = await rechazo.json();
+  ok('y el servidor la rechaza aunque no se pase por el botón',
+     rechazo.status === 409 && /cerrada/i.test(dichoRechazo.error || ''),
+     rechazo.status + ' · ' + (dichoRechazo.error || ''));
+
+  // --- La que sí ---
+  const laQueSeMueve = 'BONO GANA HOY';
+  await tarjeta(laQueSeMueve).getByText('Cambiar fecha').click();
+  await pm.waitForSelector('.editor-fecha input');
+
+  // El campo nace con la fecha que YA tiene, leída en la zona del evento.
+  // Si naciera vacío o en UTC, el operador correría la hora sin querer.
+  const traia = await pm.inputValue('.editor-fecha input');
+  ok('el editor nace con la fecha actual del sorteo, no vacío',
+     /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(traia), traia);
+
+  // La rifa está guardada como 2026-11-14T03:30:00Z y la zona del evento es
+  // America/Mexico_City (UTC-6): en pantalla tienen que ser las 21:30 del 13.
+  ok('y la enseña en la hora del evento, no en UTC',
+     traia === '2026-11-13T21:30', traia + ' (se esperaba 2026-11-13T21:30)');
+
+  // Se avisa de lo que hace y de lo que NO hace.
+  const aviso = await pm.textContent('.editor-fecha .nota');
+  ok('explica que no se manda ningún aviso a los participantes',
+     /no se manda ning[úu]n aviso/i.test(aviso), aviso.trim().replace(/\s+/g, ' '));
+
+  // --- Moverla dos horas más tarde ---
+  await pm.fill('.editor-fecha input', '2026-11-13T23:30');
+  await pm.click('.editor-fecha .boton:not(.fantasma)');
+  await pm.waitForSelector('.editor-fecha', { state: 'detached', timeout: 10000 });
+  await pm.waitForFunction(
+    () => /se sortear/.test(document.getElementById('mensajeRifas').textContent),
+    null, { timeout: 10000 });
+
+  const dice = await tarjeta(laQueSeMueve).textContent();
+  ok('la tarjeta ya muestra la hora nueva', /23:30|11:30/.test(dice),
+     dice.trim().replace(/\s+/g, ' ').slice(0, 120));
+
+  // Lo que de verdad importa: que lo guardado sean las 05:30 UTC del 14, o
+  // sea las 23:30 del 13 en la zona del evento. Un error de signo aquí
+  // adelanta o atrasa el sorteo doce horas y nadie lo nota hasta el día.
+  const movidas = await (await fetch(BASE + '/__movidas')).json();
+  const ultima = movidas[movidas.length - 1];
+  ok('se guardó la hora correcta, sin correrse por la zona horaria',
+     !!ultima && new Date(ultima.a).toISOString() === '2026-11-14T05:30:00.000Z',
+     ultima ? ultima.a : '(no se movió nada)');
+  ok('y queda anotado de dónde a dónde se movió',
+     !!ultima && !!ultima.de && ultima.de !== ultima.a,
+     ultima ? ultima.de + '  ->  ' + ultima.a : '');
+
+  // --- Cancelar no mueve nada ---
+  const antesDeCancelar = (await (await fetch(BASE + '/__movidas')).json()).length;
+  await tarjeta(laQueSeMueve).getByText('Cambiar fecha').click();
+  await pm.waitForSelector('.editor-fecha input');
+  await pm.fill('.editor-fecha input', '2027-01-01T10:00');
+  await pm.click('.editor-fecha .boton.fantasma');
+  await pm.waitForSelector('.editor-fecha', { state: 'detached' });
+  const despuesDeCancelar = (await (await fetch(BASE + '/__movidas')).json()).length;
+  ok('cancelar cierra el editor sin mover nada',
+     despuesDeCancelar === antesDeCancelar,
+     antesDeCancelar + ' -> ' + despuesDeCancelar);
+
+  // --- Poner la misma fecha que ya tiene se rechaza, con palabras claras ---
+  await tarjeta(laQueSeMueve).getByText('Cambiar fecha').click();
+  await pm.waitForSelector('.editor-fecha input');
+  await pm.click('.editor-fecha .boton:not(.fantasma)');
+  await pm.waitForFunction(
+    () => /ya es la fecha/.test(document.getElementById('mensajeRifas').textContent),
+    null, { timeout: 10000 });
+  ok('guardar la misma fecha se rechaza en español llano',
+     /ya es la fecha del sorteo/i.test(await pm.textContent('#mensajeRifas')),
+     await pm.textContent('#mensajeRifas'));
+  await pm.click('.editor-fecha .boton.fantasma');
+
+  // --- La mitad que el cliente pidió con esas palabras: «que no se enteren
+  // por un mensaje, pero el cronómetro sí cambie» ---
+  //
+  // Mover la rifa que se está MANEJANDO tiene que mover el contador de
+  // arriba en el acto. Que la tarjeta diga una hora y la cabecera otra es
+  // justo la confusión que esto viene a quitar.
+  await pm.locator('.rifa', { hasText: 'Rifa de estreno' })
+    .getByText('Manejar esta').click().catch(() => {});
+  await pm.click('.pestana[data-panel="paneRifas"]');
+  await pm.waitForSelector('#listaRifas .rifa');
+  await tarjeta(laQueSeMueve).getByText('Manejar esta').click();
+  await pm.waitForFunction(
+    () => /manejas/.test(document.getElementById('mensajeRifas').textContent),
+    null, { timeout: 10000 });
+
+  await pm.click('.pestana[data-panel="paneSorteo"]');
+  const cronoAntes = (await pm.textContent('#statFaltan')).trim();
+
+  await pm.click('.pestana[data-panel="paneRifas"]');
+  await pm.waitForSelector('#listaRifas .rifa');
+  await tarjeta(laQueSeMueve).getByText('Cambiar fecha').click();
+  await pm.waitForSelector('.editor-fecha input');
+  // Bien lejos, para que el contador tenga que decir otra cosa sí o sí.
+  await pm.fill('.editor-fecha input', '2027-03-15T20:00');
+  await pm.click('.editor-fecha .boton:not(.fantasma)');
+  await pm.waitForSelector('.editor-fecha', { state: 'detached', timeout: 10000 });
+
+  await pm.click('.pestana[data-panel="paneSorteo"]');
+  const cronoDespues = (await pm.textContent('#statFaltan')).trim();
+  ok('al mover la rifa que se maneja, el cronómetro de arriba cambia solo',
+     cronoDespues !== cronoAntes && /^En \d+ días$/.test(cronoDespues),
+     '«' + cronoAntes + '» -> «' + cronoDespues + '»');
+
+  await ctxM.close();
+  ok('sin errores de JavaScript al mover la fecha', errM.length === 0, errM.join(' | '));
+
+  // --- Y lo que de verdad importa: el teléfono que YA tiene el boleto abierto ---
+  //
+  // Aplazar existe para corregir esos relojes. Si quien escaneó su QR hace
+  // rato sigue viendo la hora vieja hasta que recargue, la función no sirve
+  // para lo que se pidió. Y nadie recarga: deja el boleto abierto esperando.
+  //
+  // `fechaSorteo` se leía SOLO al arrancar la pantalla; ni el sondeo ni el
+  // canal en vivo la tocaban, aunque los dos ya traían `fecha_sorteo` en la
+  // consulta.
+  const mover = (cuando) => fetch(BASE + '/functions/v1/sorteo', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      accion: 'mover_sorteo', rifa: 'bono-foto', clave: 'secreta',
+      fecha_sorteo: cuando,
+    }),
+  }).then((r) => r.json());
+
+  // Dentro de la ventana caliente (15 min), que es cuando la pantalla
+  // pregunta cada 3.5 s. Si no, esperaría un minuto entre consultas y esta
+  // prueba tardaría eso en enterarse.
+  await mover(new Date(Date.now() + 8 * 60 * 1000).toISOString());
+
+  const ctxB = await navegador.newContext({ serviceWorkers: 'block' });
+  const pb2 = await ctxB.newPage();
+  const errB = [];
+  pb2.on('pageerror', (e) => errB.push(String(e)));
+  await pb2.goto(BASE + '/?b=1009571465&c=EPT0');
+  await pb2.waitForSelector('#vistaEspera:not([hidden])', { timeout: 15000 });
+  const fechaAntes = (await pb2.textContent('#fechaTexto')).trim();
+  const diasAntes = (await pb2.textContent('#cDias').catch(() => '')).trim();
+
+  // Se aplaza tres meses, SIN tocar esa pestaña.
+  const lejos = new Date(Date.now() + 92 * 24 * 60 * 60 * 1000);
+  await mover(lejos.toISOString());
+
+  // Si no cambia, esto tiene que dar UNA línea roja, no tumbar la suite
+  // entera con un timeout y esconder todo lo que viene detrás.
+  await pb2.waitForFunction(
+    (antes) => document.getElementById('fechaTexto').textContent.trim() !== antes,
+    fechaAntes, { timeout: 20000 },
+  ).catch(() => {});
+
+  const fechaDespues = (await pb2.textContent('#fechaTexto')).trim();
+  ok('el boleto ya abierto se entera del aplazamiento sin recargar',
+     fechaDespues !== fechaAntes, '«' + fechaAntes + '» -> «' + fechaDespues + '»');
+
+  const diasDespues = (await pb2.textContent('#cDias').catch(() => '')).trim();
+  ok('y su cuenta regresiva apunta a la fecha nueva, no a la vieja',
+     Number(diasDespues) >= 90, diasAntes + ' días -> ' + (diasDespues || '(nada)') + ' días');
+
+  // Y sigue siendo la pantalla de espera, no se quedó en «en vivo».
+  ok('y vuelve a esperar en vez de quedarse en la pantalla de en vivo',
+     await pb2.isVisible('#vistaEspera'));
+
+  await ctxB.close();
+  ok('sin errores de JavaScript en el boleto aplazado', errB.length === 0, errB.join(' | '));
+
+  // --- Aplazar una rifa que YA SALIÓ AL AIRE ---
+  //
+  // La pantalla de en vivo enseña «La rifa se está llevando a cabo» y un
+  // tambor: ni cronómetro ni fecha. Si se le mueve la hora y se la deja al
+  // aire, el aplazamiento se guarda donde nadie puede verlo y la gente sigue
+  // mirando un tambor que no gira. Así que aplazarla la BAJA del aire.
+  const llamar2 = (cuerpo) => fetch(BASE + '/functions/v1/sorteo', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(Object.assign({ clave: 'secreta' }, cuerpo)),
+  }).then((r) => r.json());
+
+  await llamar2({ accion: 'en_vivo', rifa: 'bono-llana', transmision: 'https://youtu.be/xyz' });
+
+  const ctxV = await navegador.newContext({ serviceWorkers: 'block' });
+  const pv = await ctxV.newPage();
+  const errV = [];
+  pv.on('pageerror', (e) => errV.push(String(e)));
+  await pv.goto(BASE + '/?b=1009571481&c=LLAN');
+  await pv.waitForSelector('#vistaEnVivo:not([hidden])', { timeout: 15000 });
+  ok('con la rifa al aire, el boleto enseña la pantalla de en vivo', true);
+
+  // Sin confirmar no se mueve nada: bajar una rifa del aire no se hace por
+  // sorpresa, ni siquiera llamando al servidor a pelo.
+  const cuandoNueva = new Date(Date.now() + 40 * 24 * 60 * 60 * 1000).toISOString();
+  const sinConfirmar = await llamar2({
+    accion: 'mover_sorteo', rifa: 'bono-llana', fecha_sorteo: cuandoNueva,
+  });
+  ok('aplazar una rifa al aire sin confirmar no mueve nada y avisa',
+     sinConfirmar.al_aire === true && /AL AIRE/.test(sinConfirmar.error || ''),
+     JSON.stringify(sinConfirmar));
+  ok('y de verdad sigue al aire, no se movió a medias',
+     (await pv.isVisible('#vistaEnVivo')));
+
+  const movido = await llamar2({
+    accion: 'mover_sorteo', rifa: 'bono-llana',
+    fecha_sorteo: cuandoNueva, bajar_del_aire: true,
+  });
+  ok('aplazar una rifa al aire la devuelve a «en espera»',
+     movido.rifa && movido.rifa.estado === 'espera',
+     movido.rifa ? movido.rifa.estado : JSON.stringify(movido));
+
+  const anotado = (await (await fetch(BASE + '/__movidas')).json()).pop();
+  ok('y queda anotado en la bitácora que se bajó del aire',
+     !!anotado && anotado.bajada_del_aire === true, JSON.stringify(anotado));
+
+  // Lo que importa: el teléfono que estaba mirando el tambor vuelve solo a
+  // la cuenta regresiva, con la hora nueva, sin recargar.
+  await pv.waitForSelector('#vistaEspera:not([hidden])', { timeout: 20000 })
+    .catch(() => {});
+  ok('y el teléfono que miraba el tambor vuelve solo a la cuenta regresiva',
+     await pv.isVisible('#vistaEspera'),
+     'en vivo: ' + (await pv.isVisible('#vistaEnVivo')));
+  const diasAlAire = (await pv.textContent('#cDias').catch(() => '')).trim();
+  ok('con los días que faltan de verdad, no en cero',
+     Number(diasAlAire) >= 38, diasAlAire + ' días');
+
+  await ctxV.close();
+  ok('sin errores de JavaScript al bajar del aire', errV.length === 0, errV.join(' | '));
+
+  // --- La lista del panel se queda vieja: otro aparato abre la transmisión ---
+  //
+  // El aviso amarillo se arma con lo que decía la lista al cargarla. Si otro
+  // aparato pone la rifa al aire después, aquí no nos enteramos y el aviso
+  // no sale. Sin la confirmación que exige el servidor, se cortaría una rifa
+  // en vivo en silencio, delante de la gente.
+  const ctxR = await navegador.newContext({ serviceWorkers: 'block' });
+  const pr = await ctxR.newPage();
+  const errR = [];
+  pr.on('pageerror', (e) => errR.push(String(e)));
+  await pr.goto(BASE + '/panel.html');
+  await pr.fill('#clave', 'secreta');
+  await pr.click('#btnEntrar');
+  await pr.waitForSelector('#pestanas:not([hidden])', { timeout: 15000 });
+  await pr.click('.pestana[data-panel="paneRifas"]');
+  await pr.waitForSelector('#listaRifas .rifa');            // lista cargada...
+
+  await llamar2({ accion: 'en_vivo', rifa: 'bono-rara',     // ...y ahora se queda vieja
+                  transmision: 'https://youtu.be/abc' });
+
+  const tarjetaR = (n) => pr.locator('.rifa', { hasText: n });
+  await tarjetaR('BONO CADUCIDAD RARA').getByText('Cambiar fecha').click();
+  await pr.waitForSelector('.editor-fecha input');
+  ok('con la lista vieja, el editor abre sin el aviso de «al aire»',
+     (await pr.locator('.editor-fecha .aviso-al-aire').count()) === 0);
+
+  await pr.fill('.editor-fecha input', '2027-05-05T20:00');
+  await pr.click('.editor-fecha .boton:not(.fantasma)');
+  await pr.waitForFunction(
+    () => /AL AIRE/.test(document.getElementById('mensajeRifas').textContent),
+    null, { timeout: 10000 }).catch(() => {});
+  ok('el servidor lo para: no se mueve nada y se explica por qué',
+     /AL AIRE/.test(await pr.textContent('#mensajeRifas')),
+     await pr.textContent('#mensajeRifas'));
+  ok('y ahora sí aparece el aviso, con el editor todavía abierto',
+     (await pr.locator('.editor-fecha .aviso-al-aire').count()) === 1);
+  ok('y el botón pasa a pedir la confirmación, no a repetir lo mismo',
+     /bajar del aire/i.test(await pr.textContent('.editor-fecha .boton:not(.fantasma)')),
+     await pr.textContent('.editor-fecha .boton:not(.fantasma)'));
+
+  // Segundo toque: ahora sí, con los ojos abiertos.
+  await pr.click('.editor-fecha .boton:not(.fantasma)');
+  await pr.waitForSelector('.editor-fecha', { state: 'detached', timeout: 10000 });
+  const trasConfirmar = (await (await fetch(BASE + '/__movidas')).json()).pop();
+  ok('confirmando sí se aplaza, y queda anotada la bajada del aire',
+     !!trasConfirmar && trasConfirmar.rifa === 'bono-rara' &&
+     trasConfirmar.bajada_del_aire === true, JSON.stringify(trasConfirmar));
+
+  // --- La rendija más estrecha: sale al aire ENTRE la lectura y la escritura ---
+  //
+  // Las comprobaciones de arriba valen para el estado que se leyó. Si otra
+  // sesión abre la transmisión en ese hueco, pedir la confirmación ya no
+  // sirve de nada: cuando se decidió no pedirla, la rifa todavía no estaba
+  // al aire. Por eso la escritura va condicionada al estado leído, y si
+  // cambió no se guarda nada.
+  //
+  // El montaje no tiene concurrencia de verdad, así que se le pide que
+  // simule ese hueco exacto en la siguiente llamada.
+  const antesDeLaCarrera = (await (await fetch(BASE + '/__movidas')).json()).length;
+  await fetch(BASE + '/__al-aire-al-guardar');
+  const enLaRendija = await llamar2({
+    accion: 'mover_sorteo', rifa: 'bono-foto',
+    fecha_sorteo: new Date(Date.now() + 77 * 24 * 60 * 60 * 1000).toISOString(),
+  });
+  ok('si la rifa sale al aire justo al guardar, no se guarda nada',
+     enLaRendija.estado_cambiado === true, JSON.stringify(enLaRendija));
+  ok('y se dice en español llano que se vuelva a intentar',
+     /vuelve a intentarlo/i.test(enLaRendija.error || ''), enLaRendija.error);
+  const despuesDeLaCarrera = (await (await fetch(BASE + '/__movidas')).json()).length;
+  ok('y de verdad no quedó anotada ninguna movida a medias',
+     despuesDeLaCarrera === antesDeLaCarrera,
+     antesDeLaCarrera + ' -> ' + despuesDeLaCarrera);
+
+  // Y al reintentar, ahora sí ve que está al aire y pide la confirmación.
+  const alReintentar = await llamar2({
+    accion: 'mover_sorteo', rifa: 'bono-foto',
+    fecha_sorteo: new Date(Date.now() + 77 * 24 * 60 * 60 * 1000).toISOString(),
+  });
+  ok('al reintentar sí ve que está al aire y pide confirmación',
+     alReintentar.al_aire === true, JSON.stringify(alReintentar));
+
+  // --- Dos paneles guardando la misma rifa: ni se pisan, ni miente la bitácora ---
+  //
+  // Los dos leen la misma hora. Si el segundo escribiera encima sin más,
+  // perdería el cambio del primero —eso se puede rehacer— pero además
+  // anotaría que la movió DESDE una hora que ya no era la suya. Y esa
+  // bitácora existe justo para explicar por qué un sorteo salió a otra hora:
+  // una que miente es peor que no tenerla.
+  const antesDeLaPisada = await (await fetch(BASE + '/__movidas')).json();
+  await fetch(BASE + '/__otra-fecha-al-guardar');
+  const pisando = await llamar2({
+    accion: 'mover_sorteo', rifa: 'bono-foto', bajar_del_aire: true,
+    fecha_sorteo: new Date(Date.now() + 55 * 24 * 60 * 60 * 1000).toISOString(),
+  });
+  ok('si otro panel guardó primero, el segundo no pisa su cambio',
+     pisando.estado_cambiado === true, JSON.stringify(pisando));
+  ok('y el aviso menciona que pudo moverla otro aparato',
+     /otro aparato/i.test(pisando.error || ''), pisando.error);
+  const despuesDeLaPisada = await (await fetch(BASE + '/__movidas')).json();
+  ok('y no se anotó una movida con una hora de origen falsa',
+     despuesDeLaPisada.length === antesDeLaPisada.length,
+     antesDeLaPisada.length + ' -> ' + despuesDeLaPisada.length);
+
+  await ctxR.close();
+  ok('sin errores de JavaScript en la carrera con la lista vieja',
+     errR.length === 0, errR.join(' | '));
+}
+
 // ------------------------------------------------------------- AYUDA ----
 // La pestaña no hace ninguna llamada al servidor: solo texto y los iconos
 // animados de cada paso. Lo que hay que comprobar es que exista, se abra, y

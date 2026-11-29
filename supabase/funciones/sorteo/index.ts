@@ -85,12 +85,31 @@ async function candadoBloqueadoHasta(): Promise<Date | null> {
   return hasta.getTime() > Date.now() ? hasta : null;
 }
 
+/*
+ * Las dos de abajo no rompen la petición si fallan —negarle la entrada a
+ * quien puso bien la clave porque no se pudo limpiar un contador sería peor
+ * que el problema—, pero tampoco se callan.
+ *
+ * Callarse era el riesgo de verdad: si un día estas llamadas dejaran de
+ * funcionar (un permiso retirado de más, por ejemplo), el candado dejaría de
+ * contar los intentos fallidos y la protección contra fuerza bruta quedaría
+ * apagada sin que nada lo dijera. Un error en el registro no lo arregla
+ * solo, pero al menos se puede ver.
+ */
 async function registrarFalloClave() {
-  await db.rpc("registrar_fallo_clave", { umbral: CANDADO_UMBRAL, minutos: CANDADO_MINUTOS });
+  const { error } = await db.rpc("registrar_fallo_clave", {
+    umbral: CANDADO_UMBRAL, minutos: CANDADO_MINUTOS,
+  });
+  if (error) {
+    console.error("CANDADO SIN CONTAR: no se pudo anotar el fallo de clave:", error.message);
+  }
 }
 
 async function limpiarCandadoClave() {
-  await db.rpc("limpiar_candado_clave");
+  const { error } = await db.rpc("limpiar_candado_clave");
+  if (error) {
+    console.error("CANDADO: no se pudo limpiar la racha de fallos:", error.message);
+  }
 }
 
 async function anotar(rifa: string, evento: string, detalle: unknown) {
@@ -909,6 +928,157 @@ Deno.serve(async (req) => {
     if (error) return responder({ error: error.message }, 400);
     if (!data) return responder({ error: "rifa no encontrada" }, 404);
     await anotar(rifaPedida, "precio", { precio_boleto: precio });
+    return responder({ rifa: data });
+  }
+
+  /**
+   * Mover la fecha y la hora del sorteo de una rifa YA EMITIDA.
+   *
+   * Nació de un aplazamiento de verdad: la rifa del 21 de noviembre de 2026
+   * se sorteó el 25, cuatro días tarde, por ventas que no cerraban. Los
+   * boletos ya estaban repartidos y el cronómetro del participante seguía
+   * apuntando a la hora vieja —«Ya pasó»— durante esos cuatro días, sin
+   * forma de corregirlo desde ningún lado.
+   *
+   * Mover la hora no invalida nada de lo repartido: el boleto impreso no
+   * lleva la hora del sorteo, solo folios y código. Lo único que cambia es
+   * el cronómetro de la pantalla del participante, que es precisamente lo
+   * que se quiere. Y cambia callando: no se le manda aviso a nadie, porque
+   * quien organiza avisa por su cuenta y por su canal.
+   *
+   * Si la rifa ya salió al aire, aplazarla la baja del aire: ver abajo.
+   *
+   * Se niega en cuanto hay ganador. Con el folio ya cantado, mover la fecha
+   * solo serviría para reescribir cuándo pasó lo que pasó —la misma idea
+   * que el disparador `proteger_ganador`—.
+   *
+   * Y ninguna de las negativas se decide leyendo antes y escribiendo
+   * después, que deja una rendija entre las dos cosas: la escritura va
+   * condicionada a TODO lo que se leyó —ganador, estado y fecha—, así que
+   * si algo cambia entre medias no encuentra fila y no pasa nada. El
+   * detalle, donde se arma.
+   */
+  if (accion === "mover_sorteo") {
+    const rifaPedida = String(cuerpo.rifa ?? "");
+    if (!rifaPedida) return responder({ error: "falta la rifa" }, 400);
+    const cruda = String(cuerpo.fecha_sorteo ?? "").trim();
+    if (!cruda || isNaN(Date.parse(cruda))) {
+      return responder({ error: "la fecha del sorteo no es válida" }, 400);
+    }
+    const nueva = new Date(cruda).toISOString();
+
+    const { data: antes } = await db
+      .from("rifas").select("id, nombre, fecha_sorteo, folio_ganador, estado")
+      .eq("id", rifaPedida).maybeSingle();
+    if (!antes) return responder({ error: "rifa no encontrada" }, 404);
+    if (antes.folio_ganador) {
+      return responder(
+        { error: "esta rifa ya tiene ganador: su fecha ya no se mueve" }, 409);
+    }
+    // Una rifa se puede cerrar SIN ganador —se suspende, se pospone, o
+    // simplemente se cierra—, y a esas tampoco se les mueve la fecha. No es
+    // remilgo: la pantalla del participante trata `cerrado` como final, deja
+    // de preguntar al servidor y se queda en «Rifa cerrada» para siempre.
+    // Cambiarle la fecha por debajo movería el dato sin mover ni un reloj de
+    // los que esto viene a arreglar, y encima parecería que funcionó.
+    //
+    // Reabrir una rifa cerrada es otra cosa distinta —y hoy ni siquiera
+    // despertaría a las pantallas que ya dejaron de preguntar—, así que no
+    // se hace aquí a escondidas.
+    if (antes.estado === "cerrado") {
+      return responder({
+        error: "esta rifa está cerrada: su fecha ya no se mueve. " +
+          "Si hay que volver a sortearla, crea una rifa nueva.",
+      }, 409);
+    }
+    if (antes.fecha_sorteo && new Date(antes.fecha_sorteo).toISOString() === nueva) {
+      return responder({ error: "esa ya es la fecha del sorteo" }, 400);
+    }
+
+    // Aplazar una rifa que ya salió al aire la BAJA del aire, además de
+    // moverle la hora. No es un extra: la pantalla del participante en vivo
+    // enseña «La rifa se está llevando a cabo» y un tambor, sin cronómetro
+    // ni fecha. Dejarla en `en_vivo` guardaría el aplazamiento donde nadie
+    // puede verlo, y la gente seguiría mirando un tambor que no gira.
+    //
+    // Volver a `espera` sí los alcanza: `en_vivo` no es terminal, la
+    // pantalla sigue preguntando, y al llegarle el estado nuevo vuelve sola
+    // al cronómetro con la hora nueva. Se suelta también el candado de la
+    // transmisión, igual que hace la acción `espera`, para que cualquier
+    // aparato pueda retomarla cuando llegue el momento.
+    //
+    // Bajar una rifa del aire NO se hace por sorpresa. El panel avisa antes
+    // de guardar, pero su lista de rifas puede tener minutos de vieja: si
+    // otro aparato abrió la transmisión mientras tanto, ese aviso no sale y
+    // se cortaría una rifa en vivo en silencio, delante de la gente.
+    //
+    // Por eso quien manda aquí es el servidor, que sí sabe el estado de
+    // ahora: si está al aire y no viene la confirmación, no se mueve nada y
+    // se devuelve `al_aire` para que el panel lo diga y pregunte. El aviso
+    // del panel sigue siendo útil —evita el viaje de ida y vuelta en el caso
+    // normal— pero ya no es lo que protege.
+    const volviendoDelAire = antes.estado === "en_vivo";
+    if (volviendoDelAire && cuerpo.bajar_del_aire !== true) {
+      return responder({
+        al_aire: true,
+        error: "esta rifa está AL AIRE ahora mismo. Aplazarla la baja del " +
+          "aire y la devuelve a «en espera». Confirma para hacerlo.",
+      }, 409);
+    }
+    const cambios: Record<string, unknown> = { fecha_sorteo: nueva };
+    if (volviendoDelAire) {
+      cambios.estado = "espera";
+      cambios.transmite_desde = null;
+      cambios.transmite_en = null;
+    }
+
+    // La escritura se condiciona a TODO lo que se leyó, no solo al id.
+    //
+    //   * `folio_ganador` y `estado`: las comprobaciones de arriba valen para
+    //     lo que se leyó. Si la revelan, la cierran o la ponen al aire en el
+    //     hueco entre leer y escribir, esas comprobaciones ya no aplican a la
+    //     rifa de ahora. Sin esto, una rifa que acabara de salir al aire se
+    //     movía saltándose la confirmación.
+    //   * `fecha_sorteo`: si dos paneles leen la misma hora y los dos
+    //     guardan, el segundo pisaría al primero y ANOTARÍA EN LA BITÁCORA
+    //     que la movió desde una hora que ya no era la suya. El cambio
+    //     perdido se puede rehacer; una bitácora que miente, no — y existe
+    //     precisamente para explicar por qué un sorteo salió a otra hora.
+    //
+    // Si algo cambió no hay fila que actualizar, no se toca nada, y quien
+    // llamó reintenta leyendo el estado de ahora.
+    let escritura = db
+      .from("rifas").update(cambios)
+      .eq("id", rifaPedida)
+      .is("folio_ganador", null)
+      .eq("estado", antes.estado);
+    // Un `eq` contra null nunca casa en SQL; para eso está `is`.
+    escritura = antes.fecha_sorteo === null
+      ? escritura.is("fecha_sorteo", null)
+      : escritura.eq("fecha_sorteo", antes.fecha_sorteo);
+
+    const { data, error } = await escritura
+      .select("id, nombre, serie, estado, activa, folio_ganador, fecha_sorteo")
+      .maybeSingle();
+    if (error) return responder({ error: error.message }, 400);
+    if (!data) {
+      // La rifa cambió entre la lectura y la escritura. No se tocó nada;
+      // reintentar vuelve a pasar por todas las comprobaciones con lo que
+      // haya ahora.
+      return responder({
+        estado_cambiado: true,
+        error: "la rifa cambió mientras se guardaba —puede que la hayan " +
+          "revelado, cerrado, puesto al aire, o movido desde otro aparato—. " +
+          "No se movió nada: vuelve a intentarlo.",
+      }, 409);
+    }
+    // Queda en la bitácora de dónde a dónde se movió: es lo que permite
+    // explicar después por qué un sorteo salió a una hora distinta de la
+    // que decía el boleto repartido.
+    await anotar(rifaPedida, "mover_sorteo", {
+      de: antes.fecha_sorteo, a: nueva,
+      bajada_del_aire: volviendoDelAire || undefined,
+    });
     return responder({ rifa: data });
   }
 

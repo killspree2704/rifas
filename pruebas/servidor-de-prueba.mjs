@@ -194,6 +194,16 @@ function limpiarPlantillaFingida(entrada) {
   return limpia;
 }
 
+// Cada movimiento de fecha, para que la prueba compruebe que SÍ queda
+// anotado de dónde a dónde: sin eso no hay forma de explicar después por
+// qué un sorteo salió a una hora distinta de la anunciada.
+const movidas = [];
+
+// Interruptor de un solo uso, solo para pruebas: ver `/__al-aire-al-guardar`.
+let alAireAntesDeEscribir = false;
+// Igual, para simular que OTRO panel guardó su fecha primero.
+let otraFechaAntesDeEscribir = false;
+
 function rifaDe(id) { return rifas.find((r) => r.id === id); }
 
 /** Todos los folios de una rifa, como los devuelve el servidor real. */
@@ -440,6 +450,80 @@ function sorteo(cuerpo) {
     r2.emision = cuerpo.fecha_emision || null;
     return [200, { rifa: { id: r2.id, emision: r2.emision } }];
   }
+  // Espeja a la función de borde, negativas incluidas: una prueba que pasa
+  // contra un montaje más permisivo que el servidor de verdad no prueba nada.
+  if (a === 'mover_sorteo') {
+    const rm = rifaDe(cuerpo.rifa);
+    const cruda = String(cuerpo.fecha_sorteo ?? '').trim();
+    if (!cruda || isNaN(Date.parse(cruda))) {
+      return [400, { error: 'la fecha del sorteo no es válida' }];
+    }
+    if (!rm) return [404, { error: 'rifa no encontrada' }];
+
+    // El orden importa y es el mismo que el del servidor de verdad: se lee
+    // el estado UNA vez, se comprueba todo contra esa lectura, y la
+    // escritura se condiciona a que siga siendo esa. Si el montaje
+    // comprobara contra el estado de cada momento, la carrera de abajo no
+    // se podría reproducir y la prueba no probaría nada.
+    const estadoLeido = rm.estado;
+    const fechaLeida = rm.fecha_sorteo;
+
+    if (rm.folio_ganador) {
+      return [409, { error: 'esta rifa ya tiene ganador: su fecha no se mueve' }];
+    }
+    if (estadoLeido === 'cerrado') {
+      return [409, { error: 'esta rifa está cerrada: su fecha ya no se mueve. ' +
+        'Si hay que volver a sortearla, crea una rifa nueva.' }];
+    }
+    const nueva = new Date(cruda).toISOString();
+    if (rm.fecha_sorteo && new Date(rm.fecha_sorteo).toISOString() === nueva) {
+      return [400, { error: 'esa ya es la fecha del sorteo' }];
+    }
+
+    const bajadaDelAire = estadoLeido === 'en_vivo';
+    if (bajadaDelAire && cuerpo.bajar_del_aire !== true) {
+      return [409, { al_aire: true,
+        error: 'esta rifa está AL AIRE ahora mismo. Aplazarla la baja del ' +
+          'aire y la devuelve a «en espera». Confirma para hacerlo.' }];
+    }
+
+    // Solo para las pruebas: simula que otra sesión mueve la rifa justo en
+    // el hueco entre la comprobación y la escritura. Es la única forma de
+    // reproducir esa carrera contra un montaje que no tiene concurrencia.
+    if (alAireAntesDeEscribir) {
+      alAireAntesDeEscribir = false;
+      rm.estado = 'en_vivo';
+      rm.transmite_desde = 'otro aparato';
+    }
+    if (otraFechaAntesDeEscribir) {
+      otraFechaAntesDeEscribir = false;
+      rm.fecha_sorteo = new Date(Date.parse(rm.fecha_sorteo) + 3600000).toISOString();
+    }
+
+    // La escritura condicionada a TODO lo leído, igual que el servidor de
+    // verdad: si el estado o la fecha ya no son los que se leyeron, lo
+    // comprobado arriba no vale para la rifa de ahora y no se guarda nada.
+    if (rm.estado !== estadoLeido || rm.fecha_sorteo !== fechaLeida) {
+      return [409, { estado_cambiado: true,
+        error: 'la rifa cambió mientras se guardaba —puede que la hayan ' +
+          'revelado, cerrado, puesto al aire, o movido desde otro aparato—. ' +
+          'No se movió nada: vuelve a intentarlo.' }];
+    }
+
+    movidas.push({ rifa: rm.id, de: rm.fecha_sorteo, a: nueva,
+                   bajada_del_aire: bajadaDelAire || undefined });
+    rm.fecha_sorteo = nueva;
+    if (bajadaDelAire) {
+      rm.estado = 'espera';
+      rm.transmite_desde = null;
+      rm.transmite_en = null;
+    }
+    return [200, { rifa: {
+      id: rm.id, nombre: rm.nombre, serie: rm.serie, estado: rm.estado,
+      activa: rm.activa, folio_ganador: rm.folio_ganador,
+      fecha_sorteo: rm.fecha_sorteo,
+    } }];
+  }
   if (a === 'fijar_precio') {
     const r2 = rifaDe(cuerpo.rifa);
     if (!r2) return [400, { error: 'falta la rifa' }];
@@ -460,6 +544,19 @@ function sorteo(cuerpo) {
   if (r.folio_ganador && a !== 'cerrar') return [409, { error: 'ya tiene ganador' }];
 
   if (a === 'cerrar') { r.estado = 'cerrado'; r.transmite_desde = null; }
+  // Espeja al servidor de verdad: al aire se guarda quién transmite y desde
+  // cuándo, y al volver a espera se suelta ese candado.
+  else if (a === 'en_vivo') {
+    r.estado = 'en_vivo';
+    if (cuerpo.transmision) { r.transmision_url = cuerpo.transmision; }
+    r.transmite_desde = 'prueba';
+    r.transmite_en = new Date().toISOString();
+  }
+  else if (a === 'espera') {
+    r.estado = 'espera';
+    r.transmite_desde = null;
+    r.transmite_en = null;
+  }
   else if (a === 'revelar') {
     const g = cuerpo.folio || folios[0];
     if (!folios.includes(g)) return [400, { error: `el folio ${g} no pertenece a esta rifa` }];
@@ -497,6 +594,29 @@ http.createServer((req, res) => {
   }
 
   // Lectura del estado, como la hace PostgREST.
+  // Solo para las pruebas: deja leer la bitácora de movimientos de fecha.
+  // En el servidor de verdad eso vive en `sorteo_log`, que no es público.
+  // Solo para las pruebas: hace que la SIGUIENTE llamada a `mover_sorteo`
+  // encuentre la rifa al aire justo antes de escribir, como si otra sesión
+  // hubiera abierto la transmisión en ese preciso hueco.
+  if (url.pathname === '/__al-aire-al-guardar') {
+    alAireAntesDeEscribir = true;
+    res.writeHead(204); res.end();
+    return;
+  }
+  // Solo para las pruebas: hace que la SIGUIENTE llamada a `mover_sorteo`
+  // encuentre la fecha ya cambiada justo antes de escribir, como si otro
+  // panel hubiera guardado la suya en ese hueco.
+  if (url.pathname === '/__otra-fecha-al-guardar') {
+    otraFechaAntesDeEscribir = true;
+    res.writeHead(204); res.end();
+    return;
+  }
+  if (url.pathname === '/__movidas') {
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify(movidas));
+    return;
+  }
   if (url.pathname === '/rest/v1/rifas') {
     const filtro = (url.searchParams.get('id') || '').replace(/^eq\./, '');
     const encontradas = rifas.filter((r) => !filtro || r.id === filtro);

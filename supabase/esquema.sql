@@ -69,3 +69,42 @@
 --     reparte.
 --   * El disparador `proteger_ganador` impide escribir el ganador antes de
 --     revelar y cambiarlo después. Ni con llave de servicio.
+--   * El candado de la clave (`registrar_fallo_clave`, `limpiar_candado_
+--     clave`) SOLO lo puede llamar la función de borde, con llave de
+--     servicio. Esto no era así hasta el 28 de noviembre de 2026 y el
+--     candado estaba abierto por los dos lados: `registrar_fallo_clave`
+--     recibe `umbral` y `minutos` de quien llama, así que UNA petición sin
+--     autenticar con umbral 1 y minutos 525600 dejaba al operador fuera del
+--     panel un año —sin adivinar ninguna clave, y justo antes de una rifa
+--     eso es el negocio parado—; y `limpiar_candado_clave` permitía borrar
+--     la cuenta de fallos y probar claves sin límite.
+--
+--     Ojo al arreglarlo en una base nueva: no basta con quitárselo a `anon`
+--     y `authenticated`. Postgres concede EXECUTE a PUBLIC al crear
+--     cualquier función, y de PUBLIC heredan todos los roles. Esa entrada
+--     se ve en `proacl` sin nombre de rol («=X/postgres») y es fácil
+--     pasarla por alto: el primer revoke dijo «éxito» y la función seguía
+--     siendo llamable por cualquiera. Por eso van los tres roles abajo.
+
+revoke execute on function public.registrar_fallo_clave(integer, integer)
+  from public, anon, authenticated;
+revoke execute on function public.limpiar_candado_clave()
+  from public, anon, authenticated;
+
+-- Y se le devuelve explícitamente a quien SÍ las llama. En este proyecto
+-- `service_role` ya tenía permiso propio —Supabase lo concede al crear la
+-- función, aparte del de PUBLIC—, así que los revoke de arriba no le
+-- quitaron nada. Pero eso es una comodidad de Supabase, no una garantía: en
+-- una base donde el permiso le viniera solo heredado de PUBLIC, quitárselo a
+-- PUBLIC se lo quitaría también.
+--
+-- Y el fallo apenas se vería. La función de borde no rompe la petición si
+-- estas llamadas fallan —negarle la entrada a quien puso bien la clave por
+-- un contador sería peor—, así que el candado dejaría de contar los intentos
+-- fallidos y la protección contra fuerza bruta quedaría apagada con todo
+-- funcionando por fuera. Desde hoy al menos lo grita en el registro. Dos
+-- líneas idempotentes a cambio de no depender de nada de eso.
+grant execute on function public.registrar_fallo_clave(integer, integer)
+  to service_role;
+grant execute on function public.limpiar_candado_clave()
+  to service_role;
