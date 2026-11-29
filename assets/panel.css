@@ -508,6 +508,17 @@ input[type="number"], input[type="datetime-local"] {
 .veredicto-boleto.falso { border-left-color: var(--sello); }
 .veredicto-boleto .nota { margin: 5px 0 0; }
 
+/* Un boleto original, pero de otra rifa que la abierta. Se separa del detalle
+   y se marca con el color de aviso: es el caso donde el operador podría pagar
+   un premio que no toca. */
+.veredicto-boleto .aviso-otra-rifa {
+  margin-top: 9px;
+  padding-top: 8px;
+  border-top: 1px solid var(--vidrio-borde);
+  color: var(--sello);
+  font-weight: 700;
+}
+
 .boton.chico { font-size: 0.82rem; padding: 7px 12px; margin-top: 0; }
 
 /* Atajos para la cantidad de boletos. La casilla manda; esto solo la llena. */

@@ -453,9 +453,44 @@ raro de adivinar entre 90,000 posibles; ahora lo sigue impidiendo el
 calcular sin la llave del servidor), que no depende para nada de qué tan
 grande sea el folio. Por eso la pantalla «Verificar» del panel, cuando
 alguien solo trae el número suelto —sin el identificador largo del QR—,
-ahora busca la pareja **folio + código** entre TODAS las rifas, no solo
-dentro de una: que dos boletos de rifas distintas compartan folio Y código
-firmado es, en la práctica, imposible.
+busca la pareja **folio + código** entre TODAS las rifas, no solo dentro
+de una.
+
+**Y aquí había un error que conviene no repetir.** Esto decía que «que dos
+boletos de rifas distintas compartan folio Y código firmado es, en la
+práctica, imposible». No lo es. El código son **cuatro caracteres** sobre
+un alfabeto de 32: 32⁴ = 1.048.576 códigos. Con miles de parejas de boletos
+compartiendo folio, las coincidencias llegan, y el 29 de noviembre de 2026
+se comprobó que **ya había llegado una**: el folio 0215 con código SG74
+existe a la vez en «BONO GANA HOY» del 12 y del 14 de noviembre, con
+seriales 6355808537 y 2204642818. Se descartó que fuera un defecto del
+generador: hay 3 códigos repetidos en los 1.640 boletos y cabía esperar
+1,28, así que los códigos son uniformes. El problema es el largo, no el
+método.
+
+Lo grave no era la frase sino lo que el servidor hacía con ella: tomaba **el
+primero que cuadrara**, que con dos candidatos es echarlo a la suerte. Podía
+contestar con el boleto de la otra rifa y, con él, el veredicto de ganador
+de **otro sorteo**. Un ganador de verdad podía irse a casa sin premio, y un
+boleto que no tocaba podía cobrarlo.
+
+**Cómo queda.** `verificar` usa ahora la rifa que el panel tiene abierta
+—que el panel mandaba desde siempre y esta acción era la única de las ocho
+que tiraba a la basura—, con tres reglas:
+
+1. si uno de los candidatos es de la rifa abierta, **ese** es;
+2. si queda uno solo, ese es, y la pantalla **avisa** de que el boleto es
+   original pero de otra rifa;
+3. si quedan varios, **no se adivina**: la pantalla dice que no se puede
+   saber de cuál es y manda ir por el QR o por el serial del pie.
+
+**La regla para quien atiende:** con rifas de tope, el número grande no
+identifica un boleto. El **serial** del pie sí —único entre todos los
+boletos impresos—, y el QR lo lleva dentro. Comprobar por ahí.
+
+Las rifas `choque-doce` y `choque-catorce` del servidor de prueba reproducen
+el caso real, con los seriales de verdad, para que esa elección a ciegas no
+pueda volver sin que una prueba se ponga roja.
 
 **Cuántos boletos caben:** el tope ES el límite real —no hay margen extra
 como en el modo grande—. El espacio de folios va de 0 a tope, no de 1 a
