@@ -546,37 +546,41 @@ async function comprobar(folio, codigo) {
   return (await pagina.textContent('#resultadoVerificar')).replace(/\s+/g, ' ');
 }
 
-await manejar('BONO CHOQUE DOCE');
-let veredicto = await comprobar('0215', 'SG74');
-ok('con la rifa del 12 abierta, el 0215 resuelve a ESA rifa',
-   veredicto.includes('BONO CHOQUE DOCE') && !veredicto.includes('CATORCE'), veredicto);
-ok('y no lo da por ganador: esa rifa no ha sorteado',
-   veredicto.includes('sorteo pendiente') && !veredicto.includes('GANADOR'), veredicto);
+// Sea cual sea la rifa abierta, el folio suelto NO distingue los dos papeles.
+// Las tres veces tiene que contestar lo mismo: que no se puede saber.
+//
+// La segunda es la que de verdad importa, y es la que Codex señaló en el #63:
+// con la rifa del 14 abierta —la que tiene el 0215 como ganador— un primer
+// arreglo elegía «el de la rifa abierta» y cantaba ganador al papel del 12.
+// Es el caso en que se paga, así que es el caso que no puede fallar.
+for (const abierta of ['BONO CHOQUE DOCE', 'BONO CHOQUE CATORCE', 'Rifa El Muerde Manos']) {
+  await manejar(abierta);
+  const v = await comprobar('0215', 'SG74');
+  ok('con «' + abierta + '» abierta, el 0215 suelto no se resuelve: es ambiguo',
+     v.includes('No se puede saber de qué rifa es'), v);
+  ok('  …y NO canta ningún ganador', !v.includes('GANADOR'), v);
+  ok('  …y manda al QR o al serial del pie',
+     v.includes('QR') && v.includes('serial'), v);
+}
 
+// El serial sí distingue los papeles, y es la salida que se le ofrece a quien
+// atiende. Con la rifa del 14 abierta, cada serial lleva a SU rifa.
 await manejar('BONO CHOQUE CATORCE');
-veredicto = await comprobar('0215', 'SG74');
-ok('con la rifa del 14 abierta, el MISMO número y código resuelven a la otra',
-   veredicto.includes('BONO CHOQUE CATORCE'), veredicto);
-ok('y ahí sí es el ganador', veredicto.includes('ES EL BOLETO GANADOR'), veredicto);
-
-// Con una tercera rifa abierta no hay nada que desempate. El servidor no
-// elige: antes elegía, y podía cantar un ganador de otro sorteo.
-await manejar('Rifa El Muerde Manos');
-veredicto = await comprobar('0215', 'SG74');
-ok('con otra rifa abierta no adivina: dice que no se puede saber de cuál es',
-   veredicto.includes('No se puede saber de qué rifa es'), veredicto);
-ok('y NO canta ningún ganador', !veredicto.includes('GANADOR'), veredicto);
-ok('y dice qué hacer en su lugar: el QR o el serial del pie',
-   veredicto.includes('QR') && veredicto.includes('serial'), veredicto);
-
-// Por el serial no hay ambigüedad —es único entre todos los boletos—, pero
-// sigue siendo de otra rifa, y eso hay que decirlo en voz alta: es el momento
-// en que se pagaría un premio que no toca.
-veredicto = await comprobar('2204642818', 'SG74');
-ok('por el serial sí resuelve, aunque el boleto sea de otra rifa',
-   veredicto.includes('Boleto original') && veredicto.includes('BONO CHOQUE CATORCE'), veredicto);
-ok('y avisa de que NO es de la rifa que se tiene abierta',
+let veredicto = await comprobar('6355808537', 'SG74');
+ok('el serial del boleto del 12 lleva a la rifa del 12, no a la abierta',
+   veredicto.includes('BONO CHOQUE DOCE') && !veredicto.includes('CATORCE ·'), veredicto);
+ok('y no lo da por ganador: esa rifa no ha sorteado',
+   veredicto.includes('sorteo pendiente') && !veredicto.includes('ES EL BOLETO GANADOR'),
+   veredicto);
+ok('y avisa de que ese papel NO es de la rifa abierta',
    veredicto.includes('NO es de la rifa que tienes abierta'), veredicto);
+
+veredicto = await comprobar('2204642818', 'SG74');
+ok('y el serial del boleto del 14 sí es el ganador de la rifa abierta',
+   veredicto.includes('BONO CHOQUE CATORCE') && veredicto.includes('ES EL BOLETO GANADOR'),
+   veredicto);
+ok('y de ese no se avisa nada, porque es de la rifa abierta',
+   !veredicto.includes('NO es de la rifa que tienes abierta'), veredicto);
 
 // El panel se deja como estaba antes de este bloque.
 await manejar('Rifa de estreno');

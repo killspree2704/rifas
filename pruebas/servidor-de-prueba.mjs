@@ -400,8 +400,8 @@ function sorteo(cuerpo) {
   if (a === 'verificar') {
     // Se puede preguntar por el boleto (con su código) o por cualquiera de
     // sus números, que es lo que sale de la tómbola. Las mismas reglas que
-    // el servidor real: la rifa abierta desempata, un solo candidato se
-    // acepta avisando de que es de otra rifa, y varios no se adivinan.
+    // el servidor real: un solo candidato se acepta, avisando si es de otra
+    // rifa; varios no se adivinan, y la rifa abierta NO desempata.
     const codigo = String(cuerpo.codigo || '').toUpperCase();
     const rifaPedida = String(cuerpo.rifa || '');
     let id = null, hit = null, deOtraRifa = false;
@@ -413,12 +413,10 @@ function sorteo(cuerpo) {
     } else {
       const aciertos = boletosConFolio(cuerpo.folio, codigo);
       if (!aciertos.length) return [200, { valido: false }];
-      const enLaAbierta = rifaPedida ? aciertos.filter(([rid]) => rid === rifaPedida) : [];
-      const elegidos = enLaAbierta.length ? enLaAbierta : aciertos;
-      if (elegidos.length > 1) {
-        return [200, { valido: false, ambiguo: true, rifas: elegidos.map(([rid]) => rid).sort() }];
+      if (aciertos.length > 1) {
+        return [200, { valido: false, ambiguo: true, rifas: aciertos.map(([rid]) => rid).sort() }];
       }
-      [id, hit] = elegidos[0];
+      [id, hit] = aciertos[0];
     }
     if (!hit) return [200, { valido: false }];
     // El código se exige por los dos caminos: sin él esto no confirma nada.

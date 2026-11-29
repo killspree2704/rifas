@@ -474,15 +474,28 @@ contestar con el boleto de la otra rifa y, con él, el veredicto de ganador
 de **otro sorteo**. Un ganador de verdad podía irse a casa sin premio, y un
 boleto que no tocaba podía cobrarlo.
 
-**Cómo queda.** `verificar` usa ahora la rifa que el panel tiene abierta
-—que el panel mandaba desde siempre y esta acción era la única de las ocho
-que tiraba a la basura—, con tres reglas:
+**Cómo queda.**
 
-1. si uno de los candidatos es de la rifa abierta, **ese** es;
-2. si queda uno solo, ese es, y la pantalla **avisa** de que el boleto es
-   original pero de otra rifa;
-3. si quedan varios, **no se adivina**: la pantalla dice que no se puede
+1. si queda un solo candidato, ese es, y la pantalla **avisa** cuando el
+   boleto es original pero de otra rifa que la abierta;
+2. si quedan varios, **no se adivina**: la pantalla dice que no se puede
    saber de cuál es y manda ir por el QR o por el serial del pie.
+
+**Y la rifa abierta NO desempata.** Esto importa, porque desempatar con ella
+fue el primer intento de arreglo y era **peor que el error que arreglaba**.
+Lo señaló Codex en el #63 y la prueba lo confirmó en rojo: con la rifa del 14
+abierta —la que tiene el 0215 como ganador— y el boleto del **12** en la
+mano, elegir «el de la rifa abierta» devuelve el del 14 y canta
+`ES EL BOLETO GANADOR`, sin aviso de nada. Premio pagado al papel
+equivocado. Lo viejo al menos echaba una moneda al aire; aquello acertaba
+**siempre** hacia la rifa abierta, que es justo la que está abierta cuando se
+va a pagar.
+
+La lección, que vale más que el caso: **en qué rifa trabaja quien atiende no
+dice nada de qué rifa es el papel que tiene en la mano.** Son dos cosas
+distintas —por eso existe el aviso de «otra rifa»—, y usar una para suponer
+la otra es suponer justo lo que hay que comprobar. La rifa abierta sirve para
+avisar, nunca para elegir.
 
 **La regla para quien atiende:** con rifas de tope, el número grande no
 identifica un boleto. El **serial** del pie sí —único entre todos los

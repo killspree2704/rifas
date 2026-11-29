@@ -700,9 +700,12 @@ Deno.serve(async (req) => {
     const pedidoFolio = String(cuerpo.folio ?? "").trim();
     const codigo = String(cuerpo.codigo ?? "").trim().toUpperCase();
     // La rifa que el panel tiene abierta. El panel la manda desde siempre;
-    // esta acción era la única de las ocho que la tiraba a la basura. Es una
-    // PISTA para desempatar, no un filtro: un boleto de otra rifa sigue
-    // siendo original, y se contesta diciendo de cuál es.
+    // esta acción era la única de las ocho que la tiraba a la basura.
+    //
+    // Sirve para AVISAR, nunca para elegir. La diferencia es todo: en qué
+    // rifa trabaja quien atiende no dice nada de qué rifa es el papel que
+    // tiene en la mano —por eso existe el aviso `otra_rifa`—, así que usarla
+    // para desempatar sería suponer lo que hay que comprobar.
     const rifaPedida = String(cuerpo.rifa ?? "").trim();
     if (!pedidoBoleto && !pedidoFolio) return responder({ error: "falta el boleto o el folio" }, 400);
     if (!codigo) return responder({ error: "falta el código" }, 400);
@@ -722,11 +725,22 @@ Deno.serve(async (req) => {
       // él un veredicto de ganador sacado de un sorteo distinto. Ahora se
       // recogen TODOS los que cuadran y se decide con reglas:
       //
-      //   * si uno es de la rifa que el panel tiene abierta, ese es;
-      //   * si queda uno solo, ese es, avisando de que es de otra rifa;
+      //   * si queda uno solo, ese es, avisando si es de otra rifa;
       //   * si quedan varios, no se adivina. Se contesta que es ambiguo y
       //     que hay que ir por el serial del pie o por el QR, que sí son
       //     únicos. Más vale un «no lo sé» que un ganador equivocado.
+      //
+      // Y NO se desempata con la rifa abierta, que fue el primer intento de
+      // arreglar esto y era peor que el error que arreglaba. Con la rifa del
+      // 14 abierta y el boleto del 12 en la mano —el mismo 0215, el mismo
+      // SG74, los dos papeles existen—, elegir «el de la rifa abierta»
+      // devuelve el del 14, que ES el ganador, y encima sin el aviso de
+      // otra rifa: premio pagado al papel equivocado. Lo viejo echaba una
+      // moneda al aire; aquello acertaba siempre hacia la rifa abierta, que
+      // es justo la que está abierta cuando se va a pagar.
+      //
+      // Un folio suelto y su código NO distinguen los dos papeles, y no hay
+      // dato en la petición que lo haga. Lo honrado es decirlo.
       const { data: sueltos } = await db.from("folios").select("boleto_id").eq("folio", pedidoFolio);
       const candidatos = (sueltos ?? []).map((f) => f.boleto_id);
       if (!candidatos.length) return responder({ valido: false });
@@ -735,19 +749,14 @@ Deno.serve(async (req) => {
       const aciertos = (boletosCandidatos ?? []).filter((b) => b.codigo.toUpperCase() === codigo);
       if (!aciertos.length) return responder({ valido: false });
 
-      // Dentro de UNA rifa los folios no se repiten, así que esto deja como
-      // mucho un boleto. Se filtra igual con `filter` y no con `find` para
-      // que la cuenta de abajo sea la de verdad y no una suposición.
-      const enLaAbierta = rifaPedida ? aciertos.filter((b) => b.rifa_id === rifaPedida) : [];
-      const elegidos = enLaAbierta.length ? enLaAbierta : aciertos;
-      if (elegidos.length > 1) {
+      if (aciertos.length > 1) {
         return responder({
           valido: false,
           ambiguo: true,
-          rifas: elegidos.map((b) => b.rifa_id).sort(),
+          rifas: aciertos.map((b) => b.rifa_id).sort(),
         });
       }
-      idBoleto = elegidos[0].id;
+      idBoleto = aciertos[0].id;
     }
 
     const { data: boleto } = await db
