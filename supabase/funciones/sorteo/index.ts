@@ -1031,14 +1031,26 @@ Deno.serve(async (req) => {
 
     const { data, error } = await db
       .from("rifas").update(cambios)
-      .eq("id", rifaPedida).is("folio_ganador", null).neq("estado", "cerrado")
+      // `eq("estado", antes.estado)`: la escritura se condiciona al estado que
+      // se LEYÓ. Con `neq("estado","cerrado")` quedaba una rendija —si la
+      // rifa salía al aire entre la lectura y esta línea, `volviendoDelAire`
+      // ya valía false y se guardaba la fecha dejándola al aire, saltándose
+      // la confirmación—. Si cambió, no hay fila que actualizar y se avisa.
+      // Cubre también que la revelen o la cierren en ese mismo hueco.
+      .eq("id", rifaPedida).is("folio_ganador", null).eq("estado", antes.estado)
       .select("id, nombre, serie, estado, activa, folio_ganador, fecha_sorteo")
       .maybeSingle();
     if (error) return responder({ error: error.message }, 400);
     if (!data) {
-      // Se reveló o se cerró entre la lectura de arriba y esta escritura.
-      return responder(
-        { error: "esta rifa se acaba de cerrar o revelar: su fecha ya no se mueve" }, 409);
+      // La rifa cambió entre la lectura y la escritura: la revelaron, la
+      // cerraron o la pusieron al aire. No se tocó nada; reintentar vuelve a
+      // pasar por todas las comprobaciones con el estado de ahora.
+      return responder({
+        estado_cambiado: true,
+        error: "la rifa cambió mientras se guardaba —puede que la hayan " +
+          "revelado, cerrado o puesto al aire—. No se movió nada: vuelve a " +
+          "intentarlo.",
+      }, 409);
     }
     // Queda en la bitácora de dónde a dónde se movió: es lo que permite
     // explicar después por qué un sorteo salió a una hora distinta de la

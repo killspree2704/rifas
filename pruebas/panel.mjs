@@ -1758,6 +1758,39 @@ await ctxD.close();
      !!trasConfirmar && trasConfirmar.rifa === 'bono-rara' &&
      trasConfirmar.bajada_del_aire === true, JSON.stringify(trasConfirmar));
 
+  // --- La rendija más estrecha: sale al aire ENTRE la lectura y la escritura ---
+  //
+  // Las comprobaciones de arriba valen para el estado que se leyó. Si otra
+  // sesión abre la transmisión en ese hueco, pedir la confirmación ya no
+  // sirve de nada: cuando se decidió no pedirla, la rifa todavía no estaba
+  // al aire. Por eso la escritura va condicionada al estado leído, y si
+  // cambió no se guarda nada.
+  //
+  // El montaje no tiene concurrencia de verdad, así que se le pide que
+  // simule ese hueco exacto en la siguiente llamada.
+  const antesDeLaCarrera = (await (await fetch(BASE + '/__movidas')).json()).length;
+  await fetch(BASE + '/__al-aire-al-guardar');
+  const enLaRendija = await llamar2({
+    accion: 'mover_sorteo', rifa: 'bono-foto',
+    fecha_sorteo: new Date(Date.now() + 77 * 24 * 60 * 60 * 1000).toISOString(),
+  });
+  ok('si la rifa sale al aire justo al guardar, no se guarda nada',
+     enLaRendija.estado_cambiado === true, JSON.stringify(enLaRendija));
+  ok('y se dice en español llano que se vuelva a intentar',
+     /vuelve a intentarlo/i.test(enLaRendija.error || ''), enLaRendija.error);
+  const despuesDeLaCarrera = (await (await fetch(BASE + '/__movidas')).json()).length;
+  ok('y de verdad no quedó anotada ninguna movida a medias',
+     despuesDeLaCarrera === antesDeLaCarrera,
+     antesDeLaCarrera + ' -> ' + despuesDeLaCarrera);
+
+  // Y al reintentar, ahora sí ve que está al aire y pide la confirmación.
+  const alReintentar = await llamar2({
+    accion: 'mover_sorteo', rifa: 'bono-foto',
+    fecha_sorteo: new Date(Date.now() + 77 * 24 * 60 * 60 * 1000).toISOString(),
+  });
+  ok('al reintentar sí ve que está al aire y pide confirmación',
+     alReintentar.al_aire === true, JSON.stringify(alReintentar));
+
   await ctxR.close();
   ok('sin errores de JavaScript en la carrera con la lista vieja',
      errR.length === 0, errR.join(' | '));

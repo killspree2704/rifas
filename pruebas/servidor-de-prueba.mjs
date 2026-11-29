@@ -199,6 +199,9 @@ function limpiarPlantillaFingida(entrada) {
 // qué un sorteo salió a una hora distinta de la anunciada.
 const movidas = [];
 
+// Interruptor de un solo uso, solo para pruebas: ver `/__al-aire-al-guardar`.
+let alAireAntesDeEscribir = false;
+
 function rifaDe(id) { return rifas.find((r) => r.id === id); }
 
 /** Todos los folios de una rifa, como los devuelve el servidor real. */
@@ -454,10 +457,18 @@ function sorteo(cuerpo) {
       return [400, { error: 'la fecha del sorteo no es válida' }];
     }
     if (!rm) return [404, { error: 'rifa no encontrada' }];
+
+    // El orden importa y es el mismo que el del servidor de verdad: se lee
+    // el estado UNA vez, se comprueba todo contra esa lectura, y la
+    // escritura se condiciona a que siga siendo esa. Si el montaje
+    // comprobara contra el estado de cada momento, la carrera de abajo no
+    // se podría reproducir y la prueba no probaría nada.
+    const estadoLeido = rm.estado;
+
     if (rm.folio_ganador) {
       return [409, { error: 'esta rifa ya tiene ganador: su fecha no se mueve' }];
     }
-    if (rm.estado === 'cerrado') {
+    if (estadoLeido === 'cerrado') {
       return [409, { error: 'esta rifa está cerrada: su fecha ya no se mueve. ' +
         'Si hay que volver a sortearla, crea una rifa nueva.' }];
     }
@@ -465,12 +476,32 @@ function sorteo(cuerpo) {
     if (rm.fecha_sorteo && new Date(rm.fecha_sorteo).toISOString() === nueva) {
       return [400, { error: 'esa ya es la fecha del sorteo' }];
     }
-    const bajadaDelAire = rm.estado === 'en_vivo';
+
+    const bajadaDelAire = estadoLeido === 'en_vivo';
     if (bajadaDelAire && cuerpo.bajar_del_aire !== true) {
       return [409, { al_aire: true,
         error: 'esta rifa está AL AIRE ahora mismo. Aplazarla la baja del ' +
           'aire y la devuelve a «en espera». Confirma para hacerlo.' }];
     }
+
+    // Solo para las pruebas: simula que otra sesión mueve la rifa justo en
+    // el hueco entre la comprobación y la escritura. Es la única forma de
+    // reproducir esa carrera contra un montaje que no tiene concurrencia.
+    if (alAireAntesDeEscribir) {
+      alAireAntesDeEscribir = false;
+      rm.estado = 'en_vivo';
+      rm.transmite_desde = 'otro aparato';
+    }
+
+    // La escritura condicionada: si el estado ya no es el que se leyó, lo
+    // comprobado arriba no vale para la rifa de ahora y no se guarda nada.
+    if (rm.estado !== estadoLeido) {
+      return [409, { estado_cambiado: true,
+        error: 'la rifa cambió mientras se guardaba —puede que la hayan ' +
+          'revelado, cerrado o puesto al aire—. No se movió nada: vuelve a ' +
+          'intentarlo.' }];
+    }
+
     movidas.push({ rifa: rm.id, de: rm.fecha_sorteo, a: nueva,
                    bajada_del_aire: bajadaDelAire || undefined });
     rm.fecha_sorteo = nueva;
@@ -557,6 +588,14 @@ http.createServer((req, res) => {
   // Lectura del estado, como la hace PostgREST.
   // Solo para las pruebas: deja leer la bitácora de movimientos de fecha.
   // En el servidor de verdad eso vive en `sorteo_log`, que no es público.
+  // Solo para las pruebas: hace que la SIGUIENTE llamada a `mover_sorteo`
+  // encuentre la rifa al aire justo antes de escribir, como si otra sesión
+  // hubiera abierto la transmisión en ese preciso hueco.
+  if (url.pathname === '/__al-aire-al-guardar') {
+    alAireAntesDeEscribir = true;
+    res.writeHead(204); res.end();
+    return;
+  }
   if (url.pathname === '/__movidas') {
     res.writeHead(200, { 'Content-Type': 'application/json' });
     res.end(JSON.stringify(movidas));
