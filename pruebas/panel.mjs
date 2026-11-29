@@ -1572,6 +1572,63 @@ await ctxD.close();
 
   await ctxM.close();
   ok('sin errores de JavaScript al mover la fecha', errM.length === 0, errM.join(' | '));
+
+  // --- Y lo que de verdad importa: el teléfono que YA tiene el boleto abierto ---
+  //
+  // Aplazar existe para corregir esos relojes. Si quien escaneó su QR hace
+  // rato sigue viendo la hora vieja hasta que recargue, la función no sirve
+  // para lo que se pidió. Y nadie recarga: deja el boleto abierto esperando.
+  //
+  // `fechaSorteo` se leía SOLO al arrancar la pantalla; ni el sondeo ni el
+  // canal en vivo la tocaban, aunque los dos ya traían `fecha_sorteo` en la
+  // consulta.
+  const mover = (cuando) => fetch(BASE + '/functions/v1/sorteo', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      accion: 'mover_sorteo', rifa: 'bono-foto', clave: 'secreta',
+      fecha_sorteo: cuando,
+    }),
+  }).then((r) => r.json());
+
+  // Dentro de la ventana caliente (15 min), que es cuando la pantalla
+  // pregunta cada 3.5 s. Si no, esperaría un minuto entre consultas y esta
+  // prueba tardaría eso en enterarse.
+  await mover(new Date(Date.now() + 8 * 60 * 1000).toISOString());
+
+  const ctxB = await navegador.newContext({ serviceWorkers: 'block' });
+  const pb2 = await ctxB.newPage();
+  const errB = [];
+  pb2.on('pageerror', (e) => errB.push(String(e)));
+  await pb2.goto(BASE + '/?b=1009571465&c=EPT0');
+  await pb2.waitForSelector('#vistaEspera:not([hidden])', { timeout: 15000 });
+  const fechaAntes = (await pb2.textContent('#fechaTexto')).trim();
+  const diasAntes = (await pb2.textContent('#cDias').catch(() => '')).trim();
+
+  // Se aplaza tres meses, SIN tocar esa pestaña.
+  const lejos = new Date(Date.now() + 92 * 24 * 60 * 60 * 1000);
+  await mover(lejos.toISOString());
+
+  // Si no cambia, esto tiene que dar UNA línea roja, no tumbar la suite
+  // entera con un timeout y esconder todo lo que viene detrás.
+  await pb2.waitForFunction(
+    (antes) => document.getElementById('fechaTexto').textContent.trim() !== antes,
+    fechaAntes, { timeout: 20000 },
+  ).catch(() => {});
+
+  const fechaDespues = (await pb2.textContent('#fechaTexto')).trim();
+  ok('el boleto ya abierto se entera del aplazamiento sin recargar',
+     fechaDespues !== fechaAntes, '«' + fechaAntes + '» -> «' + fechaDespues + '»');
+
+  const diasDespues = (await pb2.textContent('#cDias').catch(() => '')).trim();
+  ok('y su cuenta regresiva apunta a la fecha nueva, no a la vieja',
+     Number(diasDespues) >= 90, diasAntes + ' días -> ' + (diasDespues || '(nada)') + ' días');
+
+  // Y sigue siendo la pantalla de espera, no se quedó en «en vivo».
+  ok('y vuelve a esperar en vez de quedarse en la pantalla de en vivo',
+     await pb2.isVisible('#vistaEspera'));
+
+  await ctxB.close();
+  ok('sin errores de JavaScript en el boleto aplazado', errB.length === 0, errB.join(' | '));
 }
 
 // ------------------------------------------------------------- AYUDA ----
