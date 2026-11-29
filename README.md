@@ -99,9 +99,22 @@ claro porque hay dos clases de rifa y se comportan distinto:
   una misma rifa siguen sin repetirse.
 
 En las dos, un boleto fotocopiado con otro folio no pasa la comprobación,
-porque el código está firmado con una llave que solo conoce el servidor. En
-la segunda es lo ÚNICO que lo impide: ahí el mismo 0347 puede existir en dos
-rifas distintas, y lo que las distingue es el código.
+porque el código está firmado con una llave que solo conoce el servidor.
+
+Pero con tope hay un detalle que conviene saber, y no es teórico: el código
+tiene **cuatro caracteres**, así que de vez en cuando dos boletos de rifas
+distintas acaban con el mismo número Y el mismo código. En la base de hoy ya
+hay un caso —el 0215 con código SG74 existe en «BONO GANA HOY» del 12 y en la
+del 14 de noviembre—. Así que **el código no basta para saber de qué rifa es
+un boleto.**
+
+Lo que sí identifica un boleto sin ninguna duda es **el serial** —el número
+largo del pie, distinto en cada boleto que se haya impreso jamás— y **el QR**,
+que lleva ese mismo serial dentro. Por eso, en una rifa con tope:
+
+> Para comprobar un boleto, **escanea el QR o teclea el serial del pie**. El
+> número grande con su código vale para una rifa sin tope, pero con tope puede
+> llevarte al boleto de otra rifa.
 
 El registro de a quién se le vendió cada boleto sigue en la libreta del
 vendedor. Aquí solo viven números.
