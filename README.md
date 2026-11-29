@@ -48,11 +48,11 @@ pestañas:
 | Pestaña | Para qué |
 | --- | --- |
 | **Sorteo** | Revelar al ganador (capturando el folio de la tómbola o dejando que el sistema sortee) y cerrar |
-| **Rifas** | Crear una rifa nueva —eligiendo cuántos números lleva cada boleto— ver el historial completo y sacar la hoja de boletos para imprimir |
-| **Vendedores** | Dar de alta a quien reparte los boletos y asignarle un lote consecutivo o números sueltos de la rifa que se maneja. Solo bitácora de reparto: no toca folios ni ganador |
+| **Rifas** | Crear una rifa nueva —eligiendo cuántos números lleva cada boleto—, ver el historial completo, sacar la hoja de boletos para imprimir, cambiar la fecha del sorteo si hay que aplazarlo, y archivar |
 | **Verificar** | Teclear el número del boleto —o cualquiera de sus folios— con su código, y saber si es original |
-| **Diseño** | El aspecto del boleto impreso: tema, colores, fondo, logo, disposición y, por rifa, la fecha de emisión |
+| **Diseño** | El aspecto del boleto impreso: la plantilla (la foto del boleto real, ya medida), la caducidad, el aviso al pie, cuántos boletos por renglón y el precio |
 | **Perfil** | Cambiar la clave del panel |
+| **Ayuda** | La explicación de las otras cinco, en español llano y con los nombres reales de los botones |
 
 ### Cotejar el folio ganador antes de revelarlo
 
@@ -87,9 +87,21 @@ caracteres en base32 de Crockford, sin I, L, O ni U para que nadie confunda un
 1 con una I al teclearlo—. Sin esa llave no se puede calcular, así que un
 boleto fotocopiado con otro folio no pasa la comprobación.
 
-Los folios **no se repiten jamás entre rifas**: al crear una nueva, el servidor
-descarta cualquier número que ya se haya usado alguna vez. Un boleto viejo no
-puede colarse como nuevo.
+Quién impide la falsificación es **el código, no el número**. Importa tenerlo
+claro porque hay dos clases de rifa y se comportan distinto:
+
+- **Sin tope** (la de siempre): los folios **no se repiten jamás entre
+  rifas**. Al crear una, el servidor descarta cualquier número que ya se haya
+  usado alguna vez.
+- **Con tope** (el sorteo de canastas con bolitas por dígito): los folios
+  **sí se repiten** de una rifa a otra, y es a propósito — el sorteo real
+  puede sacar cualquier número de 0 al tope, lo hayan vendido o no. Dentro de
+  una misma rifa siguen sin repetirse.
+
+En las dos, un boleto fotocopiado con otro folio no pasa la comprobación,
+porque el código está firmado con una llave que solo conoce el servidor. En
+la segunda es lo ÚNICO que lo impide: ahí el mismo 0347 puede existir en dos
+rifas distintas, y lo que las distingue es el código.
 
 El registro de a quién se le vendió cada boleto sigue en la libreta del
 vendedor. Aquí solo viven números.
