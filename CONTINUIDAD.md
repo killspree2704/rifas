@@ -372,7 +372,14 @@ Comprobado en la documentación de Supabase (noviembre de 2026):
 | Proyecto | Estado | Qué es |
 | --- | --- | --- |
 | `rifas` (`fgwavuaolmrwagaymgos`) | activo | Este sistema. El único que importa. |
-| `killspree2704's Project` (`ehvitdztmiegltzcpudp`) | creado el 17 de agosto | Pendiente de identificar y, casi seguro, de borrar. |
+| `killspree2704's Project` (`ehvitdztmiegltzcpudp`) | pausado | **Vacío.** Se puede borrar. |
+
+El segundo se reactivó el 29 de noviembre para mirar qué tenía dentro, y no
+tenía nada: cero tablas, cero usuarios, cero buckets, cero archivos, cero
+funciones de borde. Lo único que aparecía era `rls_auto_enable`, que la pone
+Supabase sola. Un proyecto creado en agosto y nunca usado. Se volvió a pausar
+para no gastar cupo; borrarlo es cosa de un clic en el panel y no se pierde
+nada.
 
 Organización: `killspree2704's Org`, plan **free**, un solo dueño
 (`perez.eduardo2704@gmail.com`).
