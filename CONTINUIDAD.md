@@ -322,6 +322,68 @@ Supabase manda **dos correos** al dueño: un aviso una semana antes y otro al
 pausarse. No los ignores. Y hay **90 días** para restaurar un proyecto pausado;
 pasados esos, solo queda descargar un respaldo.
 
+## La cuenta de Supabase: un proyecto por trabajo (29 de noviembre de 2026)
+
+**La regla: cada trabajo en su propio proyecto. Nunca uno dentro de otro.**
+
+Vino de un caso real. En noviembre se montó una carta digital para otro
+cliente —una imagen de menú servida por una función de borde— y se montó
+**dentro del proyecto de las rifas**, porque era rápido y ya estaba ahí. Dejó
+dentro:
+
+- la función `carta-abredulis`, pública y sin autenticar, con una caducidad
+  escrita a mano en el código (22 de noviembre). Pasada esa fecha devolvía
+  «ya no está disponible», pero seguía desplegada;
+- un bucket `carta` **público** con 3 archivos y 3.1 MB.
+
+Nada de eso tocó las tablas de las rifas —se comprobó—, pero convivía con la
+llave de firma de los boletos y con el registro de ganadores. Y una caducidad
+en el código **no es limpieza**: el trabajo murió y la infraestructura se
+quedó.
+
+### Qué permite el plan gratis
+
+Comprobado en la documentación de Supabase (noviembre de 2026):
+
+- **Dos proyectos activos**, contados entre TODAS las organizaciones donde
+  seas dueño o administrador, no por organización. Abrir una segunda
+  organización no da más cupo.
+- **Los proyectos pausados no cuentan.** Un trabajo terminado y pausado no te
+  quita el hueco para el siguiente.
+- Un proyecto gratis **se pausa a los 7 días sin actividad** (ver la sección
+  de arriba, que es la que importa para las rifas).
+
+### Cómo se trabaja entonces
+
+1. **Trabajo nuevo → proyecto nuevo.** Aunque sea de un día. El cupo da para
+   dos activos, y eso alcanza para el proyecto de verdad más uno temporal.
+2. **Trabajo terminado → se borra el proyecto, no se deja pausado para
+   siempre.** Pausado no estorba al cupo, pero sí acumula cosas que nadie
+   recuerda. Un proyecto pausado se puede restaurar **90 días**; pasados esos,
+   solo queda el respaldo.
+3. **El nombre dice de qué es y de quién.** `rifas` está bien.
+   `killspree2704's Project` no dice nada, y a los tres meses nadie sabe si se
+   puede borrar.
+4. **Nada temporal vive en el proyecto de un cliente activo.** Ni una función,
+   ni un bucket, ni una tabla «mientras tanto».
+
+### Inventario al 29 de noviembre de 2026
+
+| Proyecto | Estado | Qué es |
+| --- | --- | --- |
+| `rifas` (`fgwavuaolmrwagaymgos`) | activo | Este sistema. El único que importa. |
+| `killspree2704's Project` (`ehvitdztmiegltzcpudp`) | creado el 17 de agosto | Pendiente de identificar y, casi seguro, de borrar. |
+
+Organización: `killspree2704's Org`, plan **free**, un solo dueño
+(`perez.eduardo2704@gmail.com`).
+
+**Pendiente:** borrar los restos de la carta —el bucket `carta` y la función
+`carta-abredulis`— desde el panel de Supabase. No se puede hacer por SQL:
+`storage.protect_delete()` lo impide a propósito, para que no queden archivos
+huérfanos, y hacerlo por la API necesita la llave de servicio. En el panel son
+dos pasos: **Storage** → bucket `carta` → *Delete bucket*, y **Edge
+Functions** → `carta-abredulis` → *Delete function*.
+
 ## El día de la rifa
 
 1. Llegar a la sede y abrir `diagnostico.html` con la red del lugar y con
