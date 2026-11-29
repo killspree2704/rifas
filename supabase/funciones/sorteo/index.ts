@@ -950,11 +950,13 @@ Deno.serve(async (req) => {
    *
    * Se niega en cuanto hay ganador. Con el folio ya cantado, mover la fecha
    * solo serviría para reescribir cuándo pasó lo que pasó —la misma idea
-   * que el disparador `proteger_ganador`—. Y la negativa no se decide
-   * leyendo antes y escribiendo después, que deja una rendija entre las dos
-   * cosas: la condición va DENTRO del update (`is("folio_ganador", null)`),
-   * así que si alguien revela entre medias, la escritura no encuentra fila
-   * y no pasa nada.
+   * que el disparador `proteger_ganador`—.
+   *
+   * Y ninguna de las negativas se decide leyendo antes y escribiendo
+   * después, que deja una rendija entre las dos cosas: la escritura va
+   * condicionada a TODO lo que se leyó —ganador, estado y fecha—, así que
+   * si algo cambia entre medias no encuentra fila y no pasa nada. El
+   * detalle, donde se arma.
    */
   if (accion === "mover_sorteo") {
     const rifaPedida = String(cuerpo.rifa ?? "");
@@ -1004,6 +1006,7 @@ Deno.serve(async (req) => {
     // al cronómetro con la hora nueva. Se suelta también el candado de la
     // transmisión, igual que hace la acción `espera`, para que cualquier
     // aparato pueda retomarla cuando llegue el momento.
+    //
     // Bajar una rifa del aire NO se hace por sorpresa. El panel avisa antes
     // de guardar, pero su lista de rifas puede tener minutos de vieja: si
     // otro aparato abrió la transmisión mientras tanto, ese aviso no sale y
