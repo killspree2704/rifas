@@ -2625,12 +2625,22 @@
         caja.className = 'veredicto-boleto ' + (datos.valido ? 'valido' : 'falso');
 
         var titulo = document.createElement('strong');
-        titulo.textContent = datos.valido ? 'Boleto original' : 'No coincide';
+        titulo.textContent = datos.valido ? 'Boleto original'
+          : (datos.ambiguo ? 'No se puede saber de qué rifa es' : 'No coincide');
         caja.appendChild(titulo);
 
         var detalle = document.createElement('p');
         detalle.className = 'nota';
-        if (!datos.valido) {
+        if (datos.ambiguo) {
+          // El número grande se repite a propósito entre rifas con tope, y de
+          // vez en cuando el código —cuatro caracteres— también coincide. El
+          // servidor podría elegir uno, pero elegiría a la suerte, y eso es
+          // justo lo que no se puede hacer con un boleto en la mano.
+          detalle.textContent = 'Ese número con ese código existe en ' +
+            (datos.rifas || []).length + ' rifas a la vez, así que el papel no se ' +
+            'puede distinguir por ahí. Escanea el QR, o teclea el serial del pie: ' +
+            'el número largo, que no se repite nunca.';
+        } else if (!datos.valido) {
           detalle.textContent = 'Ese número y ese código no van juntos en ninguna rifa. ' +
             'O está mal tecleado, o el boleto no salió de aquí.';
         } else {
@@ -2646,6 +2656,16 @@
                            : (datos.rifa.folio_ganador ? ' · no fue el ganador' : ' · sorteo pendiente'));
         }
         caja.appendChild(detalle);
+        // El boleto es original, pero de otra rifa que la que está abierta. Va
+        // DESPUÉS del detalle y en su propio renglón: metido entre el nombre y
+        // el «ES EL BOLETO GANADOR» es exactamente lo que nadie lee.
+        if (datos.valido && datos.otra_rifa) {
+          var ojo = document.createElement('p');
+          ojo.className = 'nota aviso-otra-rifa';
+          ojo.textContent = 'Ojo: este boleto es original, pero NO es de la rifa que ' +
+            'tienes abierta. Es de «' + datos.rifa.nombre + '».';
+          caja.appendChild(ojo);
+        }
       })
       .catch(function (e) { mensaje(e.message, 'error', 'mensajeVerificar'); });
   }

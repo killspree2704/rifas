@@ -213,12 +213,22 @@ ok('«Para el sorteo» dice días, no una fecha pelona',
 // --- pestaña Rifas ---
 console.log('\n== Rifas ==');
 await pagina.click('.pestana[data-panel="paneRifas"]');
-await pagina.waitForSelector('#listaRifas .rifa');
-const tarjetas = await pagina.$$('#listaRifas .rifa');
 // Son las rifas sin archivar del servidor de prueba. El número va a mano a
 // propósito: si alguien añade una al montaje y no lo actualiza, esta prueba
 // lo dice, que es justo lo que se quiere de una lista que debe salir entera.
-ok('lista todo el historial', tarjetas.length === 9, tarjetas.length + ' tarjetas');
+//
+// Un solo número para esperar y para contar. Antes se esperaba «alguna
+// tarjeta» y luego se contaban todas: eso es una carrera que gana el azar
+// —si el navegador va un pelo lento, la cuenta sale corta y la prueba falla
+// sin que nada esté roto—, y pasó de verdad al añadir rifas al montaje.
+// Se espera la CUENTA y no la enésima tarjeta: `:nth-child` mira todos los
+// hijos del contenedor, y entre ellos hay rifas archivadas que no se ven.
+const RIFAS_SIN_ARCHIVAR = 11;
+await pagina.waitForFunction(
+  (n) => document.querySelectorAll('#listaRifas .rifa').length === n, RIFAS_SIN_ARCHIVAR);
+const tarjetas = await pagina.$$('#listaRifas .rifa');
+ok('lista todo el historial', tarjetas.length === RIFAS_SIN_ARCHIVAR,
+   tarjetas.length + ' tarjetas');
 ok('marca cuál se está manejando', await pagina.isVisible('#listaRifas .rifa.manejando'));
 const textoVieja = await pagina.locator('.rifa', { hasText: 'Rifa de estreno' }).textContent();
 ok('la rifa vieja conserva su ganador', textoVieja.includes('Ganador: Z-90001'), textoVieja.trim().replace(/\s+/g,' '));
@@ -361,8 +371,13 @@ ok('lo dice en voz alta',
    await pagina.textContent('#mensaje'));
 
 await pagina.click('.pestana[data-panel="paneRifas"]');
-await pagina.waitForSelector('#listaRifas .rifa:nth-child(10)');
-ok('la rifa nueva entra al historial', (await pagina.$$('#listaRifas .rifa')).length === 10);
+// Las de arriba más la que se acaba de crear. Mismo cuidado: se espera a que
+// estén TODAS, no a que haya alguna.
+const CON_LA_NUEVA = RIFAS_SIN_ARCHIVAR + 1;
+await pagina.waitForFunction(
+  (n) => document.querySelectorAll('#listaRifas .rifa').length === n, CON_LA_NUEVA);
+ok('la rifa nueva entra al historial',
+   (await pagina.$$('#listaRifas .rifa')).length === CON_LA_NUEVA);
 ok('y queda marcada como la que se maneja',
    (await pagina.locator('.rifa.manejando').textContent()).includes('Rifa de prueba'),
    (await pagina.locator('.rifa.manejando').textContent()).replace(/\s+/g, ' ').slice(0, 60));
@@ -496,6 +511,79 @@ await pagina.click('#btnVerificar');
 await pagina.waitForFunction(() =>
   document.getElementById('resultadoVerificar').textContent.includes('GANADOR'));
 ok('reconoce el boleto ganador de una rifa vieja', true);
+
+// ------------------------ UN FOLIO QUE EXISTE EN DOS RIFAS -----------------
+/*
+ * El caso que pasó de verdad: el folio 0215 con código SG74 existe a la vez
+ * en dos rifas. Cuatro caracteres sobre un alfabeto de 32 son 1.048.576
+ * códigos, y con miles de parejas de boletos compartiendo folio las
+ * coincidencias llegan.
+ *
+ * Antes, verificar por el número grande tomaba «el primero que cuadre»: con
+ * dos candidatos eso era echarlo a la suerte, y podía contestar con el boleto
+ * de la otra rifa y con él su veredicto de ganador. Pagar un premio con eso
+ * es el daño que estas pruebas existen para impedir.
+ */
+console.log('\n== Un folio que existe en dos rifas ==');
+
+async function manejar(nombre) {
+  await pagina.click('.pestana[data-panel="paneRifas"]');
+  await pagina.locator('.rifa', { hasText: nombre }).getByText('Manejar esta').click();
+  await pagina.waitForFunction(() =>
+    document.getElementById('mensajeRifas').textContent.includes('Ahora manejas'));
+  await pagina.click('.pestana[data-panel="paneVerificar"]');
+}
+
+async function comprobar(folio, codigo) {
+  await pagina.fill('#vfFolio', folio);
+  await pagina.fill('#vfCodigo', codigo);
+  await pagina.click('#btnVerificar');
+  // Al pulsar, el recuadro se esconde y no vuelve hasta que el servidor
+  // contesta. Esperar a que reaparezca evita leer el veredicto ANTERIOR, que
+  // es justo lo que haría pasar estas pruebas sin haber comprobado nada.
+  await pagina.waitForFunction(() =>
+    document.getElementById('resultadoVerificar').hidden === false, null, { timeout: 10000 });
+  return (await pagina.textContent('#resultadoVerificar')).replace(/\s+/g, ' ');
+}
+
+// Sea cual sea la rifa abierta, el folio suelto NO distingue los dos papeles.
+// Las tres veces tiene que contestar lo mismo: que no se puede saber.
+//
+// La segunda es la que de verdad importa, y es la que Codex señaló en el #63:
+// con la rifa del 14 abierta —la que tiene el 0215 como ganador— un primer
+// arreglo elegía «el de la rifa abierta» y cantaba ganador al papel del 12.
+// Es el caso en que se paga, así que es el caso que no puede fallar.
+for (const abierta of ['BONO CHOQUE DOCE', 'BONO CHOQUE CATORCE', 'Rifa El Muerde Manos']) {
+  await manejar(abierta);
+  const v = await comprobar('0215', 'SG74');
+  ok('con «' + abierta + '» abierta, el 0215 suelto no se resuelve: es ambiguo',
+     v.includes('No se puede saber de qué rifa es'), v);
+  ok('  …y NO canta ningún ganador', !v.includes('GANADOR'), v);
+  ok('  …y manda al QR o al serial del pie',
+     v.includes('QR') && v.includes('serial'), v);
+}
+
+// El serial sí distingue los papeles, y es la salida que se le ofrece a quien
+// atiende. Con la rifa del 14 abierta, cada serial lleva a SU rifa.
+await manejar('BONO CHOQUE CATORCE');
+let veredicto = await comprobar('6355808537', 'SG74');
+ok('el serial del boleto del 12 lleva a la rifa del 12, no a la abierta',
+   veredicto.includes('BONO CHOQUE DOCE') && !veredicto.includes('CATORCE ·'), veredicto);
+ok('y no lo da por ganador: esa rifa no ha sorteado',
+   veredicto.includes('sorteo pendiente') && !veredicto.includes('ES EL BOLETO GANADOR'),
+   veredicto);
+ok('y avisa de que ese papel NO es de la rifa abierta',
+   veredicto.includes('NO es de la rifa que tienes abierta'), veredicto);
+
+veredicto = await comprobar('2204642818', 'SG74');
+ok('y el serial del boleto del 14 sí es el ganador de la rifa abierta',
+   veredicto.includes('BONO CHOQUE CATORCE') && veredicto.includes('ES EL BOLETO GANADOR'),
+   veredicto);
+ok('y de ese no se avisa nada, porque es de la rifa abierta',
+   !veredicto.includes('NO es de la rifa que tienes abierta'), veredicto);
+
+// El panel se deja como estaba antes de este bloque.
+await manejar('Rifa de estreno');
 
 // ------------------------------------------------------------- BOLETO ------
 console.log('\n== Pantalla del participante ==');

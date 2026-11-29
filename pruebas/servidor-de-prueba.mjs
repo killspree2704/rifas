@@ -117,6 +117,35 @@ rifas.push({
   diseno: { plantilla: PLANTILLA_BONO, caducidad: '20 y 21 nov', columnas: 3, aviso: '' },
 });
 
+// Dos rifas que comparten folio Y código. No es un caso inventado para la
+// prueba: pasó en producción. El folio 0215 con código SG74 existe a la vez
+// en «BONO GANA HOY» del 12 y del 14 de noviembre, con seriales 6355808537 y
+// 2204642818. El código son cuatro caracteres sobre un alfabeto de 32, y con
+// miles de parejas de boletos compartiendo folio las coincidencias llegan.
+//
+// Antes, verificar por el número grande tomaba «el primero que cuadre», que
+// con dos candidatos era elegir a la suerte: podía devolver el boleto de la
+// otra rifa y con él su veredicto de ganador. Estas dos rifas están aquí para
+// que esa elección a ciegas no pueda volver sin que una prueba se ponga roja.
+//
+// La del 14 lleva el 0215 como GANADOR a propósito: así, si verificar se
+// equivoca de rifa, la prueba no ve solo otro nombre sino un «ES EL BOLETO
+// GANADOR» que no toca. Ése es el daño de verdad, y es dinero.
+rifas.push({
+  id: 'choque-doce', nombre: 'BONO CHOQUE DOCE', serie: 'CD', estado: 'espera',
+  activa: false, folio_ganador: null, fecha_sorteo: '2026-11-12T03:00:00Z',
+  revelado_en: null, creada_en: '2026-11-05T00:00:00Z', emision: null,
+  precio_boleto: 20, folios_por_boleto: 4, archivada: false,
+  transmision_url: null, transmite_desde: null,
+});
+rifas.push({
+  id: 'choque-catorce', nombre: 'BONO CHOQUE CATORCE', serie: 'CC', estado: 'cerrado',
+  activa: false, folio_ganador: '0215', fecha_sorteo: '2026-11-14T03:30:00Z',
+  revelado_en: '2026-11-14T04:00:00Z', creada_en: '2026-11-07T00:00:00Z', emision: null,
+  precio_boleto: 20, folios_por_boleto: 4, archivada: false,
+  transmision_url: null, transmite_desde: null,
+});
+
 rifas.push({
   id: 'suspendida', nombre: 'Rifa suspendida', serie: 'S', estado: 'cerrado',
   activa: false, folio_ganador: null, fecha_sorteo: '2025-06-01T18:00:00-06:00',
@@ -162,6 +191,10 @@ const boletos = {
     id: '9000007001', codigo: 'NUE9',
     folios: ['70001', '70002', '70003', '70004', '70005', '70006', '70007', '70008', '70009'],
   }],
+  // Mismo folio 0215, mismo código SG74, seriales distintos. Los seriales son
+  // los de verdad, los que tiene la base de producción.
+  'choque-doce': [{ id: '6355808537', codigo: 'SG74', folios: ['0215', '0386', '0669', '0672'] }],
+  'choque-catorce': [{ id: '2204642818', codigo: 'SG74', folios: ['0215', '0681', '0709', '0973'] }],
 };
 let contadorNuevas = 0;
 
@@ -218,12 +251,22 @@ function foliosDe(id) {
  * mismo número. El código es lo que de verdad desempata: se busca el que
  * calce con los dos a la vez, igual que hace el servidor real.
  */
-function boletoConFolio(folio, codigo) {
+/**
+ * TODOS los boletos con este folio y este código, no solo el primero.
+ *
+ * Devolver uno solo era el error del servidor de verdad, y si este remedo
+ * siguiera haciéndolo, la prueba del caso ambiguo pasaría en verde sin que
+ * nadie lo hubiera resuelto: el remedo decidiría por su cuenta lo que se
+ * quiere comprobar que el servidor NO decide.
+ */
+function boletosConFolio(folio, codigo) {
+  const encontrados = [];
   for (const [id, lote] of Object.entries(boletos)) {
-    const hit = lote.find((b) => b.folios.includes(folio) && b.codigo === codigo);
-    if (hit) return [id, hit];
+    for (const b of lote) {
+      if (b.folios.includes(folio) && b.codigo === codigo) encontrados.push([id, b]);
+    }
   }
-  return [null, null];
+  return encontrados;
 }
 
 function sorteo(cuerpo) {
@@ -356,22 +399,33 @@ function sorteo(cuerpo) {
   }
   if (a === 'verificar') {
     // Se puede preguntar por el boleto (con su código) o por cualquiera de
-    // sus números, que es lo que sale de la tómbola.
-    let id = null, hit = null;
+    // sus números, que es lo que sale de la tómbola. Las mismas reglas que
+    // el servidor real: un solo candidato se acepta, avisando si es de otra
+    // rifa; varios no se adivinan, y la rifa abierta NO desempata.
+    const codigo = String(cuerpo.codigo || '').toUpperCase();
+    const rifaPedida = String(cuerpo.rifa || '');
+    let id = null, hit = null, deOtraRifa = false;
     if (cuerpo.boleto) {
       for (const [rid, lote] of Object.entries(boletos)) {
         const b = lote.find((x) => x.id === cuerpo.boleto);
         if (b) { id = rid; hit = b; break; }
       }
     } else {
-      [id, hit] = boletoConFolio(cuerpo.folio, String(cuerpo.codigo || '').toUpperCase());
+      const aciertos = boletosConFolio(cuerpo.folio, codigo);
+      if (!aciertos.length) return [200, { valido: false }];
+      if (aciertos.length > 1) {
+        return [200, { valido: false, ambiguo: true, rifas: aciertos.map(([rid]) => rid).sort() }];
+      }
+      [id, hit] = aciertos[0];
     }
     if (!hit) return [200, { valido: false }];
     // El código se exige por los dos caminos: sin él esto no confirma nada.
-    if (hit.codigo !== String(cuerpo.codigo).toUpperCase()) return [200, { valido: false }];
+    if (hit.codigo !== codigo) return [200, { valido: false }];
+    if (rifaPedida && id !== rifaPedida) deOtraRifa = true;
     const r = rifaDe(id);
     return [200, {
       valido: true, boleto: hit.id, codigo: hit.codigo, folios: hit.folios, rifa: r,
+      otra_rifa: deOtraRifa,
       ganador: !!r.folio_ganador && hit.folios.includes(r.folio_ganador),
       folio_ganador: r.folio_ganador,
     }];

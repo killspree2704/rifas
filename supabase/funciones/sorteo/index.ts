@@ -688,37 +688,86 @@ Deno.serve(async (req) => {
    * confirmar que un papel es original, y eso solo lo prueba el código: sin
    * él, teclear cualquier número daría «boleto original». Quien verifica tiene
    * el papel en la mano, así que tiene los dos datos.
+   *
+   * Los dos caminos NO son igual de precisos, y conviene saber por qué. El
+   * serial del QR es único entre todos los boletos que se hayan impreso. El
+   * número grande no: en las rifas con tope se reparte a propósito en
+   * números chicos que se repiten de una rifa a otra. Por ese camino puede
+   * haber varios boletos candidatos, y el código no siempre los desempata.
    */
   if (accion === "verificar") {
     const pedidoBoleto = String(cuerpo.boleto ?? "").trim();
     const pedidoFolio = String(cuerpo.folio ?? "").trim();
     const codigo = String(cuerpo.codigo ?? "").trim().toUpperCase();
+    // La rifa que el panel tiene abierta. El panel la manda desde siempre;
+    // esta acción era la única de las ocho que la tiraba a la basura.
+    //
+    // Sirve para AVISAR, nunca para elegir. La diferencia es todo: en qué
+    // rifa trabaja quien atiende no dice nada de qué rifa es el papel que
+    // tiene en la mano —por eso existe el aviso `otra_rifa`—, así que usarla
+    // para desempatar sería suponer lo que hay que comprobar.
+    const rifaPedida = String(cuerpo.rifa ?? "").trim();
     if (!pedidoBoleto && !pedidoFolio) return responder({ error: "falta el boleto o el folio" }, 400);
     if (!codigo) return responder({ error: "falta el código" }, 400);
 
     let idBoleto = pedidoBoleto;
     if (!idBoleto) {
-      // El folio ya no es único entre rifas —se reparte en números chicos,
-      // pensados para repetirse de una rifa a otra—, así que puede haber
-      // VARIOS boletos con este mismo número, de rifas distintas. El código
-      // es lo que de verdad desempata: se comprueba contra cada candidato,
-      // no solo contra el primero que aparezca. Que dos boletos de rifas
-      // distintas compartan folio Y código firmado es, en la práctica,
-      // imposible.
+      // El folio no es único entre rifas, así que puede haber VARIOS boletos
+      // con este mismo número. El código desempata... pero NO siempre, y
+      // aquí estaba el error: son cuatro caracteres sobre un alfabeto de 32
+      // —1.048.576 combinaciones—, y con miles de parejas de boletos
+      // compartiendo folio las coincidencias llegan. En esta base ya hay
+      // una: el folio 0215 con código SG74 existe a la vez en «BONO GANA
+      // HOY» del 12 y del 14 de noviembre.
+      //
+      // Antes se tomaba «el primero que cuadre», que con dos candidatos era
+      // elegir a la suerte: podía devolver el boleto de la otra rifa, y con
+      // él un veredicto de ganador sacado de un sorteo distinto. Ahora se
+      // recogen TODOS los que cuadran y se decide con reglas:
+      //
+      //   * si queda uno solo, ese es, avisando si es de otra rifa;
+      //   * si quedan varios, no se adivina. Se contesta que es ambiguo y
+      //     que hay que ir por el serial del pie o por el QR, que sí son
+      //     únicos. Más vale un «no lo sé» que un ganador equivocado.
+      //
+      // Y NO se desempata con la rifa abierta, que fue el primer intento de
+      // arreglar esto y era peor que el error que arreglaba. Con la rifa del
+      // 14 abierta y el boleto del 12 en la mano —el mismo 0215, el mismo
+      // SG74, los dos papeles existen—, elegir «el de la rifa abierta»
+      // devuelve el del 14, que ES el ganador, y encima sin el aviso de
+      // otra rifa: premio pagado al papel equivocado. Lo viejo echaba una
+      // moneda al aire; aquello acertaba siempre hacia la rifa abierta, que
+      // es justo la que está abierta cuando se va a pagar.
+      //
+      // Un folio suelto y su código NO distinguen los dos papeles, y no hay
+      // dato en la petición que lo haga. Lo honrado es decirlo.
       const { data: sueltos } = await db.from("folios").select("boleto_id").eq("folio", pedidoFolio);
       const candidatos = (sueltos ?? []).map((f) => f.boleto_id);
       if (!candidatos.length) return responder({ valido: false });
       const { data: boletosCandidatos } = await db
-        .from("boletos").select("id, codigo").in("id", candidatos);
-      const hit = (boletosCandidatos ?? []).find((b) => b.codigo.toUpperCase() === codigo);
-      if (!hit) return responder({ valido: false });
-      idBoleto = hit.id;
+        .from("boletos").select("id, codigo, rifa_id").in("id", candidatos);
+      const aciertos = (boletosCandidatos ?? []).filter((b) => b.codigo.toUpperCase() === codigo);
+      if (!aciertos.length) return responder({ valido: false });
+
+      if (aciertos.length > 1) {
+        return responder({
+          valido: false,
+          ambiguo: true,
+          rifas: aciertos.map((b) => b.rifa_id).sort(),
+        });
+      }
+      idBoleto = aciertos[0].id;
     }
 
     const { data: boleto } = await db
       .from("boletos").select("id, codigo, rifa_id").eq("id", idBoleto).maybeSingle();
     if (!boleto) return responder({ valido: false });
     if (boleto.codigo.toUpperCase() !== codigo) return responder({ valido: false });
+    // Vale para los dos caminos, y se calcula en UN solo sitio. Por el serial
+    // no hay nada que desempatar —es único—, pero el papel puede ser de una
+    // rifa distinta de la abierta, y eso hay que decirlo: es el momento en
+    // que se pagaría un premio que no toca.
+    const deOtraRifa = !!rifaPedida && boleto.rifa_id !== rifaPedida;
 
     const { data: sueltos } = await db
       .from("folios").select("folio").eq("boleto_id", boleto.id).order("folio");
@@ -736,6 +785,7 @@ Deno.serve(async (req) => {
       codigo: boleto.codigo,
       folios,
       rifa,
+      otra_rifa: deOtraRifa,
       ganador: !!rifa?.folio_ganador && folios.includes(rifa.folio_ganador),
       folio_ganador: rifa?.folio_ganador ?? null,
     });
