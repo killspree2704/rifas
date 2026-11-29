@@ -466,6 +466,11 @@ function sorteo(cuerpo) {
       return [400, { error: 'esa ya es la fecha del sorteo' }];
     }
     const bajadaDelAire = rm.estado === 'en_vivo';
+    if (bajadaDelAire && cuerpo.bajar_del_aire !== true) {
+      return [409, { al_aire: true,
+        error: 'esta rifa está AL AIRE ahora mismo. Aplazarla la baja del ' +
+          'aire y la devuelve a «en espera». Confirma para hacerlo.' }];
+    }
     movidas.push({ rifa: rm.id, de: rm.fecha_sorteo, a: nueva,
                    bajada_del_aire: bajadaDelAire || undefined });
     rm.fecha_sorteo = nueva;

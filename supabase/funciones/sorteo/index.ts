@@ -985,7 +985,24 @@ Deno.serve(async (req) => {
     // al cronómetro con la hora nueva. Se suelta también el candado de la
     // transmisión, igual que hace la acción `espera`, para que cualquier
     // aparato pueda retomarla cuando llegue el momento.
+    // Bajar una rifa del aire NO se hace por sorpresa. El panel avisa antes
+    // de guardar, pero su lista de rifas puede tener minutos de vieja: si
+    // otro aparato abrió la transmisión mientras tanto, ese aviso no sale y
+    // se cortaría una rifa en vivo en silencio, delante de la gente.
+    //
+    // Por eso quien manda aquí es el servidor, que sí sabe el estado de
+    // ahora: si está al aire y no viene la confirmación, no se mueve nada y
+    // se devuelve `al_aire` para que el panel lo diga y pregunte. El aviso
+    // del panel sigue siendo útil —evita el viaje de ida y vuelta en el caso
+    // normal— pero ya no es lo que protege.
     const volviendoDelAire = antes.estado === "en_vivo";
+    if (volviendoDelAire && cuerpo.bajar_del_aire !== true) {
+      return responder({
+        al_aire: true,
+        error: "esta rifa está AL AIRE ahora mismo. Aplazarla la baja del " +
+          "aire y la devuelve a «en espera». Confirma para hacerlo.",
+      }, 409);
+    }
     const cambios: Record<string, unknown> = { fecha_sorteo: nueva };
     if (volviendoDelAire) {
       cambios.estado = "espera";

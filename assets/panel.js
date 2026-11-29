@@ -39,7 +39,14 @@
       body: JSON.stringify(cuerpo),
     }).then(function (r) {
       return r.json().then(function (datos) {
-        if (!r.ok) { throw new Error(datos.error || 'Error ' + r.status); }
+        if (!r.ok) {
+          var fallo = new Error(datos.error || 'Error ' + r.status);
+          // El cuerpo entero, no solo el texto: algunas negativas traen
+          // datos que quien llamó necesita para saber qué ofrecer después
+          // —si la rifa estaba al aire, por ejemplo—.
+          fallo.datos = datos;
+          throw fallo;
+        }
         return datos;
       });
     }).catch(function (e) {
@@ -537,21 +544,30 @@
 
     // Si está al aire hay que decirlo ANTES de tocar nada: aplazarla la baja.
     // Es la única consecuencia de este botón que no se deshace sola.
-    if (r.estado === 'en_vivo') {
-      var alAire = document.createElement('p');
-      alAire.className = 'nota aviso-al-aire';
-      alAire.textContent = 'Ojo: esta rifa está AL AIRE. Al aplazarla vuelve ' +
-        'a «en espera» y sale del aire, porque la pantalla de en vivo no ' +
-        'enseña ningún reloj. Puedes volver a abrirla a la hora nueva.';
-      caja.appendChild(alAire);
-    }
+    //
+    // Este aviso se arma con lo que decía la lista al cargarla, que puede
+    // tener minutos de vieja: si otro aparato abrió la transmisión mientras
+    // tanto, aquí no nos hemos enterado. Por eso quien de verdad lo impide
+    // es el servidor, que al guardar devuelve `al_aire` y no mueve nada; lo
+    // de aquí solo ahorra el viaje de ida y vuelta en el caso normal.
+    var alAire = document.createElement('p');
+    alAire.className = 'nota aviso-al-aire';
+    alAire.textContent = 'Ojo: esta rifa está AL AIRE. Al aplazarla vuelve ' +
+      'a «en espera» y sale del aire, porque la pantalla de en vivo no ' +
+      'enseña ningún reloj. Puedes volver a abrirla a la hora nueva.';
+    var sabemosQueEstaAlAire = r.estado === 'en_vivo';
+    if (sabemosQueEstaAlAire) { caja.appendChild(alAire); }
 
     var botones = document.createElement('div');
     botones.className = 'rifa-acciones';
 
     var guardar = document.createElement('button');
     guardar.className = 'boton';
-    guardar.textContent = 'Guardar la fecha';
+    function rotularGuardar() {
+      guardar.textContent = sabemosQueEstaAlAire
+        ? 'Aplazar y bajar del aire' : 'Guardar la fecha';
+    }
+    rotularGuardar();
 
     var cancelar = document.createElement('button');
     cancelar.className = 'boton fantasma chico';
@@ -568,7 +584,11 @@
       }
       guardar.disabled = true;
       mensaje('Moviendo el sorteo…', '', 'mensajeRifas');
-      llamar('mover_sorteo', { rifa: r.id, fecha_sorteo: conZona(valor) })
+      llamar('mover_sorteo', {
+        rifa: r.id,
+        fecha_sorteo: conZona(valor),
+        bajar_del_aire: sabemosQueEstaAlAire,
+      })
         .then(function (datos) {
           cerrar();
           // Si es la rifa que se está manejando, el cronómetro de arriba
@@ -584,6 +604,14 @@
         })
         .catch(function (e) {
           guardar.disabled = false;
+          // La rifa salió al aire sin que esta pantalla se enterara. No se
+          // movió nada: se enseña el aviso y el botón pasa a pedir la
+          // confirmación, que es la que el servidor está esperando.
+          if (e.datos && e.datos.al_aire && !sabemosQueEstaAlAire) {
+            sabemosQueEstaAlAire = true;
+            caja.insertBefore(alAire, botones);
+            rotularGuardar();
+          }
           mensaje(e.message, 'error', 'mensajeRifas');
         });
     });

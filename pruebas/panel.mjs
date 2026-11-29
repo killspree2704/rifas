@@ -1672,9 +1672,21 @@ await ctxD.close();
   await pv.waitForSelector('#vistaEnVivo:not([hidden])', { timeout: 15000 });
   ok('con la rifa al aire, el boleto enseña la pantalla de en vivo', true);
 
+  // Sin confirmar no se mueve nada: bajar una rifa del aire no se hace por
+  // sorpresa, ni siquiera llamando al servidor a pelo.
+  const cuandoNueva = new Date(Date.now() + 40 * 24 * 60 * 60 * 1000).toISOString();
+  const sinConfirmar = await llamar2({
+    accion: 'mover_sorteo', rifa: 'bono-llana', fecha_sorteo: cuandoNueva,
+  });
+  ok('aplazar una rifa al aire sin confirmar no mueve nada y avisa',
+     sinConfirmar.al_aire === true && /AL AIRE/.test(sinConfirmar.error || ''),
+     JSON.stringify(sinConfirmar));
+  ok('y de verdad sigue al aire, no se movió a medias',
+     (await pv.isVisible('#vistaEnVivo')));
+
   const movido = await llamar2({
     accion: 'mover_sorteo', rifa: 'bono-llana',
-    fecha_sorteo: new Date(Date.now() + 40 * 24 * 60 * 60 * 1000).toISOString(),
+    fecha_sorteo: cuandoNueva, bajar_del_aire: true,
   });
   ok('aplazar una rifa al aire la devuelve a «en espera»',
      movido.rifa && movido.rifa.estado === 'espera',
@@ -1697,6 +1709,58 @@ await ctxD.close();
 
   await ctxV.close();
   ok('sin errores de JavaScript al bajar del aire', errV.length === 0, errV.join(' | '));
+
+  // --- La lista del panel se queda vieja: otro aparato abre la transmisión ---
+  //
+  // El aviso amarillo se arma con lo que decía la lista al cargarla. Si otro
+  // aparato pone la rifa al aire después, aquí no nos enteramos y el aviso
+  // no sale. Sin la confirmación que exige el servidor, se cortaría una rifa
+  // en vivo en silencio, delante de la gente.
+  const ctxR = await navegador.newContext({ serviceWorkers: 'block' });
+  const pr = await ctxR.newPage();
+  const errR = [];
+  pr.on('pageerror', (e) => errR.push(String(e)));
+  await pr.goto(BASE + '/panel.html');
+  await pr.fill('#clave', 'secreta');
+  await pr.click('#btnEntrar');
+  await pr.waitForSelector('#pestanas:not([hidden])', { timeout: 15000 });
+  await pr.click('.pestana[data-panel="paneRifas"]');
+  await pr.waitForSelector('#listaRifas .rifa');            // lista cargada...
+
+  await llamar2({ accion: 'en_vivo', rifa: 'bono-rara',     // ...y ahora se queda vieja
+                  transmision: 'https://youtu.be/abc' });
+
+  const tarjetaR = (n) => pr.locator('.rifa', { hasText: n });
+  await tarjetaR('BONO CADUCIDAD RARA').getByText('Cambiar fecha').click();
+  await pr.waitForSelector('.editor-fecha input');
+  ok('con la lista vieja, el editor abre sin el aviso de «al aire»',
+     (await pr.locator('.editor-fecha .aviso-al-aire').count()) === 0);
+
+  await pr.fill('.editor-fecha input', '2027-05-05T20:00');
+  await pr.click('.editor-fecha .boton:not(.fantasma)');
+  await pr.waitForFunction(
+    () => /AL AIRE/.test(document.getElementById('mensajeRifas').textContent),
+    null, { timeout: 10000 }).catch(() => {});
+  ok('el servidor lo para: no se mueve nada y se explica por qué',
+     /AL AIRE/.test(await pr.textContent('#mensajeRifas')),
+     await pr.textContent('#mensajeRifas'));
+  ok('y ahora sí aparece el aviso, con el editor todavía abierto',
+     (await pr.locator('.editor-fecha .aviso-al-aire').count()) === 1);
+  ok('y el botón pasa a pedir la confirmación, no a repetir lo mismo',
+     /bajar del aire/i.test(await pr.textContent('.editor-fecha .boton:not(.fantasma)')),
+     await pr.textContent('.editor-fecha .boton:not(.fantasma)'));
+
+  // Segundo toque: ahora sí, con los ojos abiertos.
+  await pr.click('.editor-fecha .boton:not(.fantasma)');
+  await pr.waitForSelector('.editor-fecha', { state: 'detached', timeout: 10000 });
+  const trasConfirmar = (await (await fetch(BASE + '/__movidas')).json()).pop();
+  ok('confirmando sí se aplaza, y queda anotada la bajada del aire',
+     !!trasConfirmar && trasConfirmar.rifa === 'bono-rara' &&
+     trasConfirmar.bajada_del_aire === true, JSON.stringify(trasConfirmar));
+
+  await ctxR.close();
+  ok('sin errores de JavaScript en la carrera con la lista vieja',
+     errR.length === 0, errR.join(' | '));
 }
 
 // ------------------------------------------------------------- AYUDA ----
