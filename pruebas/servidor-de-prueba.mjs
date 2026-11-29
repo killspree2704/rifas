@@ -465,8 +465,15 @@ function sorteo(cuerpo) {
     if (rm.fecha_sorteo && new Date(rm.fecha_sorteo).toISOString() === nueva) {
       return [400, { error: 'esa ya es la fecha del sorteo' }];
     }
-    movidas.push({ rifa: rm.id, de: rm.fecha_sorteo, a: nueva });
+    const bajadaDelAire = rm.estado === 'en_vivo';
+    movidas.push({ rifa: rm.id, de: rm.fecha_sorteo, a: nueva,
+                   bajada_del_aire: bajadaDelAire || undefined });
     rm.fecha_sorteo = nueva;
+    if (bajadaDelAire) {
+      rm.estado = 'espera';
+      rm.transmite_desde = null;
+      rm.transmite_en = null;
+    }
     return [200, { rifa: {
       id: rm.id, nombre: rm.nombre, serie: rm.serie, estado: rm.estado,
       activa: rm.activa, folio_ganador: rm.folio_ganador,
@@ -493,6 +500,19 @@ function sorteo(cuerpo) {
   if (r.folio_ganador && a !== 'cerrar') return [409, { error: 'ya tiene ganador' }];
 
   if (a === 'cerrar') { r.estado = 'cerrado'; r.transmite_desde = null; }
+  // Espeja al servidor de verdad: al aire se guarda quién transmite y desde
+  // cuándo, y al volver a espera se suelta ese candado.
+  else if (a === 'en_vivo') {
+    r.estado = 'en_vivo';
+    if (cuerpo.transmision) { r.transmision_url = cuerpo.transmision; }
+    r.transmite_desde = 'prueba';
+    r.transmite_en = new Date().toISOString();
+  }
+  else if (a === 'espera') {
+    r.estado = 'espera';
+    r.transmite_desde = null;
+    r.transmite_en = null;
+  }
   else if (a === 'revelar') {
     const g = cuerpo.folio || folios[0];
     if (!folios.includes(g)) return [400, { error: `el folio ${g} no pertenece a esta rifa` }];

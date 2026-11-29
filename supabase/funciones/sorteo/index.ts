@@ -927,6 +927,8 @@ Deno.serve(async (req) => {
    * que se quiere. Y cambia callando: no se le manda aviso a nadie, porque
    * quien organiza avisa por su cuenta y por su canal.
    *
+   * Si la rifa ya salió al aire, aplazarla la baja del aire: ver abajo.
+   *
    * Se niega en cuanto hay ganador. Con el folio ya cantado, mover la fecha
    * solo serviría para reescribir cuándo pasó lo que pasó —la misma idea
    * que el disparador `proteger_ganador`—. Y la negativa no se decide
@@ -972,8 +974,27 @@ Deno.serve(async (req) => {
       return responder({ error: "esa ya es la fecha del sorteo" }, 400);
     }
 
+    // Aplazar una rifa que ya salió al aire la BAJA del aire, además de
+    // moverle la hora. No es un extra: la pantalla del participante en vivo
+    // enseña «La rifa se está llevando a cabo» y un tambor, sin cronómetro
+    // ni fecha. Dejarla en `en_vivo` guardaría el aplazamiento donde nadie
+    // puede verlo, y la gente seguiría mirando un tambor que no gira.
+    //
+    // Volver a `espera` sí los alcanza: `en_vivo` no es terminal, la
+    // pantalla sigue preguntando, y al llegarle el estado nuevo vuelve sola
+    // al cronómetro con la hora nueva. Se suelta también el candado de la
+    // transmisión, igual que hace la acción `espera`, para que cualquier
+    // aparato pueda retomarla cuando llegue el momento.
+    const volviendoDelAire = antes.estado === "en_vivo";
+    const cambios: Record<string, unknown> = { fecha_sorteo: nueva };
+    if (volviendoDelAire) {
+      cambios.estado = "espera";
+      cambios.transmite_desde = null;
+      cambios.transmite_en = null;
+    }
+
     const { data, error } = await db
-      .from("rifas").update({ fecha_sorteo: nueva })
+      .from("rifas").update(cambios)
       .eq("id", rifaPedida).is("folio_ganador", null).neq("estado", "cerrado")
       .select("id, nombre, serie, estado, activa, folio_ganador, fecha_sorteo")
       .maybeSingle();
@@ -986,7 +1007,10 @@ Deno.serve(async (req) => {
     // Queda en la bitácora de dónde a dónde se movió: es lo que permite
     // explicar después por qué un sorteo salió a una hora distinta de la
     // que decía el boleto repartido.
-    await anotar(rifaPedida, "mover_sorteo", { de: antes.fecha_sorteo, a: nueva });
+    await anotar(rifaPedida, "mover_sorteo", {
+      de: antes.fecha_sorteo, a: nueva,
+      bajada_del_aire: volviendoDelAire || undefined,
+    });
     return responder({ rifa: data });
   }
 

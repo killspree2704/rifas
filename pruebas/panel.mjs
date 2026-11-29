@@ -1650,6 +1650,53 @@ await ctxD.close();
 
   await ctxB.close();
   ok('sin errores de JavaScript en el boleto aplazado', errB.length === 0, errB.join(' | '));
+
+  // --- Aplazar una rifa que YA SALIÓ AL AIRE ---
+  //
+  // La pantalla de en vivo enseña «La rifa se está llevando a cabo» y un
+  // tambor: ni cronómetro ni fecha. Si se le mueve la hora y se la deja al
+  // aire, el aplazamiento se guarda donde nadie puede verlo y la gente sigue
+  // mirando un tambor que no gira. Así que aplazarla la BAJA del aire.
+  const llamar2 = (cuerpo) => fetch(BASE + '/functions/v1/sorteo', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(Object.assign({ clave: 'secreta' }, cuerpo)),
+  }).then((r) => r.json());
+
+  await llamar2({ accion: 'en_vivo', rifa: 'bono-llana', transmision: 'https://youtu.be/xyz' });
+
+  const ctxV = await navegador.newContext({ serviceWorkers: 'block' });
+  const pv = await ctxV.newPage();
+  const errV = [];
+  pv.on('pageerror', (e) => errV.push(String(e)));
+  await pv.goto(BASE + '/?b=1009571481&c=LLAN');
+  await pv.waitForSelector('#vistaEnVivo:not([hidden])', { timeout: 15000 });
+  ok('con la rifa al aire, el boleto enseña la pantalla de en vivo', true);
+
+  const movido = await llamar2({
+    accion: 'mover_sorteo', rifa: 'bono-llana',
+    fecha_sorteo: new Date(Date.now() + 40 * 24 * 60 * 60 * 1000).toISOString(),
+  });
+  ok('aplazar una rifa al aire la devuelve a «en espera»',
+     movido.rifa && movido.rifa.estado === 'espera',
+     movido.rifa ? movido.rifa.estado : JSON.stringify(movido));
+
+  const anotado = (await (await fetch(BASE + '/__movidas')).json()).pop();
+  ok('y queda anotado en la bitácora que se bajó del aire',
+     !!anotado && anotado.bajada_del_aire === true, JSON.stringify(anotado));
+
+  // Lo que importa: el teléfono que estaba mirando el tambor vuelve solo a
+  // la cuenta regresiva, con la hora nueva, sin recargar.
+  await pv.waitForSelector('#vistaEspera:not([hidden])', { timeout: 20000 })
+    .catch(() => {});
+  ok('y el teléfono que miraba el tambor vuelve solo a la cuenta regresiva',
+     await pv.isVisible('#vistaEspera'),
+     'en vivo: ' + (await pv.isVisible('#vistaEnVivo')));
+  const diasAlAire = (await pv.textContent('#cDias').catch(() => '')).trim();
+  ok('con los días que faltan de verdad, no en cero',
+     Number(diasAlAire) >= 38, diasAlAire + ' días');
+
+  await ctxV.close();
+  ok('sin errores de JavaScript al bajar del aire', errV.length === 0, errV.join(' | '));
 }
 
 // ------------------------------------------------------------- AYUDA ----

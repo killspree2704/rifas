@@ -482,6 +482,13 @@ input[type="number"], input[type="datetime-local"] {
    una grande no tiene sentido que un «2026-11-21 22:00» ocupe 600 px. */
 .editor-fecha input { max-width: 15rem; }
 .editor-fecha .nota { margin: 8px 0 0; }
+/* Bajar una rifa del aire es la única consecuencia de este botón que no
+   se deshace sola, así que el aviso no puede parecer una nota más. */
+.editor-fecha .aviso-al-aire {
+  color: var(--oro);
+  border-left: 3px solid var(--oro);
+  padding-left: 9px;
+}
 .editor-fecha .rifa-acciones { margin-top: 10px; }
 /* El calendario del navegador nace casi negro sobre fondo oscuro. */
 :root[data-theme="dark"] .editor-fecha input::-webkit-calendar-picker-indicator {

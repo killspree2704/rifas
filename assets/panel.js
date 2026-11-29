@@ -535,6 +535,17 @@
       'boletos ya impresos siguen valiendo —no llevan la hora.';
     caja.appendChild(nota);
 
+    // Si está al aire hay que decirlo ANTES de tocar nada: aplazarla la baja.
+    // Es la única consecuencia de este botón que no se deshace sola.
+    if (r.estado === 'en_vivo') {
+      var alAire = document.createElement('p');
+      alAire.className = 'nota aviso-al-aire';
+      alAire.textContent = 'Ojo: esta rifa está AL AIRE. Al aplazarla vuelve ' +
+        'a «en espera» y sale del aire, porque la pantalla de en vivo no ' +
+        'enseña ningún reloj. Puedes volver a abrirla a la hora nueva.';
+      caja.appendChild(alAire);
+    }
+
     var botones = document.createElement('div');
     botones.className = 'rifa-acciones';
 
