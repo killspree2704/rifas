@@ -69,3 +69,24 @@
 --     reparte.
 --   * El disparador `proteger_ganador` impide escribir el ganador antes de
 --     revelar y cambiarlo después. Ni con llave de servicio.
+--   * El candado de la clave (`registrar_fallo_clave`, `limpiar_candado_
+--     clave`) SOLO lo puede llamar la función de borde, con llave de
+--     servicio. Esto no era así hasta el 28 de noviembre de 2026 y el
+--     candado estaba abierto por los dos lados: `registrar_fallo_clave`
+--     recibe `umbral` y `minutos` de quien llama, así que UNA petición sin
+--     autenticar con umbral 1 y minutos 525600 dejaba al operador fuera del
+--     panel un año —sin adivinar ninguna clave, y justo antes de una rifa
+--     eso es el negocio parado—; y `limpiar_candado_clave` permitía borrar
+--     la cuenta de fallos y probar claves sin límite.
+--
+--     Ojo al arreglarlo en una base nueva: no basta con quitárselo a `anon`
+--     y `authenticated`. Postgres concede EXECUTE a PUBLIC al crear
+--     cualquier función, y de PUBLIC heredan todos los roles. Esa entrada
+--     se ve en `proacl` sin nombre de rol («=X/postgres») y es fácil
+--     pasarla por alto: el primer revoke dijo «éxito» y la función seguía
+--     siendo llamable por cualquiera. Por eso van los tres roles abajo.
+
+revoke execute on function public.registrar_fallo_clave(integer, integer)
+  from public, anon, authenticated;
+revoke execute on function public.limpiar_candado_clave()
+  from public, anon, authenticated;

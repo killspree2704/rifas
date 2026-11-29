@@ -194,6 +194,11 @@ function limpiarPlantillaFingida(entrada) {
   return limpia;
 }
 
+// Cada movimiento de fecha, para que la prueba compruebe que SÍ queda
+// anotado de dónde a dónde: sin eso no hay forma de explicar después por
+// qué un sorteo salió a una hora distinta de la anunciada.
+const movidas = [];
+
 function rifaDe(id) { return rifas.find((r) => r.id === id); }
 
 /** Todos los folios de una rifa, como los devuelve el servidor real. */
@@ -440,6 +445,30 @@ function sorteo(cuerpo) {
     r2.emision = cuerpo.fecha_emision || null;
     return [200, { rifa: { id: r2.id, emision: r2.emision } }];
   }
+  // Espeja a la función de borde, negativas incluidas: una prueba que pasa
+  // contra un montaje más permisivo que el servidor de verdad no prueba nada.
+  if (a === 'mover_sorteo') {
+    const rm = rifaDe(cuerpo.rifa);
+    const cruda = String(cuerpo.fecha_sorteo ?? '').trim();
+    if (!cruda || isNaN(Date.parse(cruda))) {
+      return [400, { error: 'la fecha del sorteo no es válida' }];
+    }
+    if (!rm) return [404, { error: 'rifa no encontrada' }];
+    if (rm.folio_ganador) {
+      return [409, { error: 'esta rifa ya tiene ganador: su fecha ya no se mueve' }];
+    }
+    const nueva = new Date(cruda).toISOString();
+    if (rm.fecha_sorteo && new Date(rm.fecha_sorteo).toISOString() === nueva) {
+      return [400, { error: 'esa ya es la fecha del sorteo' }];
+    }
+    movidas.push({ rifa: rm.id, de: rm.fecha_sorteo, a: nueva });
+    rm.fecha_sorteo = nueva;
+    return [200, { rifa: {
+      id: rm.id, nombre: rm.nombre, serie: rm.serie, estado: rm.estado,
+      activa: rm.activa, folio_ganador: rm.folio_ganador,
+      fecha_sorteo: rm.fecha_sorteo,
+    } }];
+  }
   if (a === 'fijar_precio') {
     const r2 = rifaDe(cuerpo.rifa);
     if (!r2) return [400, { error: 'falta la rifa' }];
@@ -497,6 +526,13 @@ http.createServer((req, res) => {
   }
 
   // Lectura del estado, como la hace PostgREST.
+  // Solo para las pruebas: deja leer la bitácora de movimientos de fecha.
+  // En el servidor de verdad eso vive en `sorteo_log`, que no es público.
+  if (url.pathname === '/__movidas') {
+    res.writeHead(200, { 'Content-Type': 'application/json' });
+    res.end(JSON.stringify(movidas));
+    return;
+  }
   if (url.pathname === '/rest/v1/rifas') {
     const filtro = (url.searchParams.get('id') || '').replace(/^eq\./, '');
     const encontradas = rifas.filter((r) => !filtro || r.id === filtro);

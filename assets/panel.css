@@ -468,6 +468,26 @@ input[type="number"], input[type="datetime-local"] {
 .rifa-acciones { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
 .rifa-acciones .boton { font-size: 0.85rem; padding: 8px 13px; }
 
+/* --- Mover la fecha del sorteo ----------------------------------------- */
+/* Se abre DENTRO de la tarjeta, no en una ventana aparte: mientras se
+   teclea la hora nueva hay que seguir viendo contra qué se compara —el
+   nombre, la serie y la fecha que tiene ahora—. */
+.editor-fecha {
+  margin-top: 12px;
+  padding-top: 12px;
+  border-top: 1px solid var(--vidrio-borde);
+}
+.editor-fecha .campo { margin: 0; }
+/* En una pantalla angosta el campo se queda a lo ancho de la tarjeta; en
+   una grande no tiene sentido que un «2026-11-21 22:00» ocupe 600 px. */
+.editor-fecha input { max-width: 15rem; }
+.editor-fecha .nota { margin: 8px 0 0; }
+.editor-fecha .rifa-acciones { margin-top: 10px; }
+/* El calendario del navegador nace casi negro sobre fondo oscuro. */
+:root[data-theme="dark"] .editor-fecha input::-webkit-calendar-picker-indicator {
+  filter: invert(1) opacity(0.7);
+}
+
 /* --- Veredicto de un boleto -------------------------------------------- */
 .veredicto-boleto {
   margin-top: 16px;

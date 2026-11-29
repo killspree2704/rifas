@@ -913,6 +913,67 @@ Deno.serve(async (req) => {
   }
 
   /**
+   * Mover la fecha y la hora del sorteo de una rifa YA EMITIDA.
+   *
+   * Nació de un aplazamiento de verdad: la rifa del 21 de noviembre de 2026
+   * se sorteó el 25, cuatro días tarde, por ventas que no cerraban. Los
+   * boletos ya estaban repartidos y el cronómetro del participante seguía
+   * apuntando a la hora vieja —«Ya pasó»— durante esos cuatro días, sin
+   * forma de corregirlo desde ningún lado.
+   *
+   * Mover la hora no invalida nada de lo repartido: el boleto impreso no
+   * lleva la hora del sorteo, solo folios y código. Lo único que cambia es
+   * el cronómetro de la pantalla del participante, que es precisamente lo
+   * que se quiere. Y cambia callando: no se le manda aviso a nadie, porque
+   * quien organiza avisa por su cuenta y por su canal.
+   *
+   * Se niega en cuanto hay ganador. Con el folio ya cantado, mover la fecha
+   * solo serviría para reescribir cuándo pasó lo que pasó —la misma idea
+   * que el disparador `proteger_ganador`—. Y la negativa no se decide
+   * leyendo antes y escribiendo después, que deja una rendija entre las dos
+   * cosas: la condición va DENTRO del update (`is("folio_ganador", null)`),
+   * así que si alguien revela entre medias, la escritura no encuentra fila
+   * y no pasa nada.
+   */
+  if (accion === "mover_sorteo") {
+    const rifaPedida = String(cuerpo.rifa ?? "");
+    if (!rifaPedida) return responder({ error: "falta la rifa" }, 400);
+    const cruda = String(cuerpo.fecha_sorteo ?? "").trim();
+    if (!cruda || isNaN(Date.parse(cruda))) {
+      return responder({ error: "la fecha del sorteo no es válida" }, 400);
+    }
+    const nueva = new Date(cruda).toISOString();
+
+    const { data: antes } = await db
+      .from("rifas").select("id, nombre, fecha_sorteo, folio_ganador")
+      .eq("id", rifaPedida).maybeSingle();
+    if (!antes) return responder({ error: "rifa no encontrada" }, 404);
+    if (antes.folio_ganador) {
+      return responder(
+        { error: "esta rifa ya tiene ganador: su fecha ya no se mueve" }, 409);
+    }
+    if (antes.fecha_sorteo && new Date(antes.fecha_sorteo).toISOString() === nueva) {
+      return responder({ error: "esa ya es la fecha del sorteo" }, 400);
+    }
+
+    const { data, error } = await db
+      .from("rifas").update({ fecha_sorteo: nueva })
+      .eq("id", rifaPedida).is("folio_ganador", null)
+      .select("id, nombre, serie, estado, activa, folio_ganador, fecha_sorteo")
+      .maybeSingle();
+    if (error) return responder({ error: error.message }, 400);
+    if (!data) {
+      return responder(
+        { error: "esta rifa ya tiene ganador: su fecha ya no se mueve" }, 409);
+    }
+    // Queda en la bitácora de dónde a dónde se movió: es lo que permite
+    // explicar después por qué un sorteo salió a una hora distinta de la
+    // que decía el boleto repartido.
+    await anotar(rifaPedida, "mover_sorteo", { de: antes.fecha_sorteo, a: nueva });
+    return responder({ rifa: data });
+  }
+
+  /**
    * Guardar el diseño del boleto impreso de una rifa.
    *
    * Va aquí y no entre las acciones sobre una rifa a propósito: aquellas se

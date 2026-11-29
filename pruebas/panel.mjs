@@ -1439,6 +1439,141 @@ await ctxD.close();
   await ctxP.close();
 }
 
+// --------------------------------------------- MOVER LA FECHA DEL SORTEO ----
+// Nació de un aplazamiento de verdad: la rifa del 21 de noviembre de 2026 se
+// sorteó el 25, cuatro días tarde, porque las ventas no cerraban. Los boletos
+// ya estaban repartidos y el cronómetro del participante decía «Ya pasó»
+// durante esos cuatro días, sin forma de corregirlo desde ningún lado.
+//
+// Lo que se prueba aquí es lo que el cliente pidió, con sus dos mitades: que
+// el cronómetro SÍ cambie, y que no se mande ningún aviso. Y sobre todo que
+// la hora no se corra: esto cruza zona horaria y campo `datetime-local`, que
+// es justo donde este proyecto ya se equivocó una vez.
+{
+  console.log('\n== Mover la fecha del sorteo ==');
+  const ctxM = await navegador.newContext({ serviceWorkers: 'block' });
+  const pm = await ctxM.newPage();
+  const errM = [];
+  pm.on('pageerror', (e) => errM.push(String(e)));
+  await pm.goto(BASE + '/panel.html');
+  await pm.fill('#clave', 'secreta');
+  await pm.click('#btnEntrar');
+  await pm.waitForSelector('#pestanas:not([hidden])', { timeout: 15000 });
+  await pm.click('.pestana[data-panel="paneRifas"]');
+  await pm.waitForSelector('#listaRifas .rifa');
+
+  const tarjeta = (nombre) => pm.locator('.rifa', { hasText: nombre });
+
+  // --- Una rifa ya revelada NO se mueve: ahí ya pasó lo que pasó ---
+  ok('una rifa con ganador no ofrece siquiera el botón de cambiar fecha',
+     (await tarjeta('Rifa de estreno').getByText('Cambiar fecha').count()) === 0);
+
+  // --- La que sí ---
+  const laQueSeMueve = 'BONO GANA HOY';
+  await tarjeta(laQueSeMueve).getByText('Cambiar fecha').click();
+  await pm.waitForSelector('.editor-fecha input');
+
+  // El campo nace con la fecha que YA tiene, leída en la zona del evento.
+  // Si naciera vacío o en UTC, el operador correría la hora sin querer.
+  const traia = await pm.inputValue('.editor-fecha input');
+  ok('el editor nace con la fecha actual del sorteo, no vacío',
+     /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/.test(traia), traia);
+
+  // La rifa está guardada como 2026-11-14T03:30:00Z y la zona del evento es
+  // America/Mexico_City (UTC-6): en pantalla tienen que ser las 21:30 del 13.
+  ok('y la enseña en la hora del evento, no en UTC',
+     traia === '2026-11-13T21:30', traia + ' (se esperaba 2026-11-13T21:30)');
+
+  // Se avisa de lo que hace y de lo que NO hace.
+  const aviso = await pm.textContent('.editor-fecha .nota');
+  ok('explica que no se manda ningún aviso a los participantes',
+     /no se manda ning[úu]n aviso/i.test(aviso), aviso.trim().replace(/\s+/g, ' '));
+
+  // --- Moverla dos horas más tarde ---
+  await pm.fill('.editor-fecha input', '2026-11-13T23:30');
+  await pm.click('.editor-fecha .boton:not(.fantasma)');
+  await pm.waitForSelector('.editor-fecha', { state: 'detached', timeout: 10000 });
+  await pm.waitForFunction(
+    () => /se sortear/.test(document.getElementById('mensajeRifas').textContent),
+    null, { timeout: 10000 });
+
+  const dice = await tarjeta(laQueSeMueve).textContent();
+  ok('la tarjeta ya muestra la hora nueva', /23:30|11:30/.test(dice),
+     dice.trim().replace(/\s+/g, ' ').slice(0, 120));
+
+  // Lo que de verdad importa: que lo guardado sean las 05:30 UTC del 14, o
+  // sea las 23:30 del 13 en la zona del evento. Un error de signo aquí
+  // adelanta o atrasa el sorteo doce horas y nadie lo nota hasta el día.
+  const movidas = await (await fetch(BASE + '/__movidas')).json();
+  const ultima = movidas[movidas.length - 1];
+  ok('se guardó la hora correcta, sin correrse por la zona horaria',
+     !!ultima && new Date(ultima.a).toISOString() === '2026-11-14T05:30:00.000Z',
+     ultima ? ultima.a : '(no se movió nada)');
+  ok('y queda anotado de dónde a dónde se movió',
+     !!ultima && !!ultima.de && ultima.de !== ultima.a,
+     ultima ? ultima.de + '  ->  ' + ultima.a : '');
+
+  // --- Cancelar no mueve nada ---
+  const antesDeCancelar = (await (await fetch(BASE + '/__movidas')).json()).length;
+  await tarjeta(laQueSeMueve).getByText('Cambiar fecha').click();
+  await pm.waitForSelector('.editor-fecha input');
+  await pm.fill('.editor-fecha input', '2027-01-01T10:00');
+  await pm.click('.editor-fecha .boton.fantasma');
+  await pm.waitForSelector('.editor-fecha', { state: 'detached' });
+  const despuesDeCancelar = (await (await fetch(BASE + '/__movidas')).json()).length;
+  ok('cancelar cierra el editor sin mover nada',
+     despuesDeCancelar === antesDeCancelar,
+     antesDeCancelar + ' -> ' + despuesDeCancelar);
+
+  // --- Poner la misma fecha que ya tiene se rechaza, con palabras claras ---
+  await tarjeta(laQueSeMueve).getByText('Cambiar fecha').click();
+  await pm.waitForSelector('.editor-fecha input');
+  await pm.click('.editor-fecha .boton:not(.fantasma)');
+  await pm.waitForFunction(
+    () => /ya es la fecha/.test(document.getElementById('mensajeRifas').textContent),
+    null, { timeout: 10000 });
+  ok('guardar la misma fecha se rechaza en español llano',
+     /ya es la fecha del sorteo/i.test(await pm.textContent('#mensajeRifas')),
+     await pm.textContent('#mensajeRifas'));
+  await pm.click('.editor-fecha .boton.fantasma');
+
+  // --- La mitad que el cliente pidió con esas palabras: «que no se enteren
+  // por un mensaje, pero el cronómetro sí cambie» ---
+  //
+  // Mover la rifa que se está MANEJANDO tiene que mover el contador de
+  // arriba en el acto. Que la tarjeta diga una hora y la cabecera otra es
+  // justo la confusión que esto viene a quitar.
+  await pm.locator('.rifa', { hasText: 'Rifa de estreno' })
+    .getByText('Manejar esta').click().catch(() => {});
+  await pm.click('.pestana[data-panel="paneRifas"]');
+  await pm.waitForSelector('#listaRifas .rifa');
+  await tarjeta(laQueSeMueve).getByText('Manejar esta').click();
+  await pm.waitForFunction(
+    () => /manejas/.test(document.getElementById('mensajeRifas').textContent),
+    null, { timeout: 10000 });
+
+  await pm.click('.pestana[data-panel="paneSorteo"]');
+  const cronoAntes = (await pm.textContent('#statFaltan')).trim();
+
+  await pm.click('.pestana[data-panel="paneRifas"]');
+  await pm.waitForSelector('#listaRifas .rifa');
+  await tarjeta(laQueSeMueve).getByText('Cambiar fecha').click();
+  await pm.waitForSelector('.editor-fecha input');
+  // Bien lejos, para que el contador tenga que decir otra cosa sí o sí.
+  await pm.fill('.editor-fecha input', '2027-03-15T20:00');
+  await pm.click('.editor-fecha .boton:not(.fantasma)');
+  await pm.waitForSelector('.editor-fecha', { state: 'detached', timeout: 10000 });
+
+  await pm.click('.pestana[data-panel="paneSorteo"]');
+  const cronoDespues = (await pm.textContent('#statFaltan')).trim();
+  ok('al mover la rifa que se maneja, el cronómetro de arriba cambia solo',
+     cronoDespues !== cronoAntes && /^En \d+ días$/.test(cronoDespues),
+     '«' + cronoAntes + '» -> «' + cronoDespues + '»');
+
+  await ctxM.close();
+  ok('sin errores de JavaScript al mover la fecha', errM.length === 0, errM.join(' | '));
+}
+
 // ------------------------------------------------------------- AYUDA ----
 // La pestaña no hace ninguna llamada al servidor: solo texto y los iconos
 // animados de cada paso. Lo que hay que comprobar es que exista, se abra, y

@@ -439,6 +439,17 @@
       hoja.addEventListener('click', function () { pedirHoja(r.id, hoja, abrirHoja); });
       acciones.appendChild(hoja);
 
+      // Mover la hora del sorteo: solo mientras no haya ganador. Después
+      // ya no es corregir un plan, es reescribir cuándo pasó algo, y el
+      // servidor lo rechaza igual aunque este botón se colara.
+      if (!r.folio_ganador) {
+        var mover = document.createElement('button');
+        mover.className = 'boton fantasma chico';
+        mover.textContent = 'Cambiar fecha';
+        mover.addEventListener('click', function () { editorDeFecha(r, fila, mover); });
+        acciones.appendChild(mover);
+      }
+
       // Archivar no borra nada —sus folios se quedan reservados para
       // siempre—, así que no hace falta el candado del ganador: sirve
       // igual para una rifa ya cerrada que para una que apenas se creó.
@@ -485,6 +496,89 @@
         rifaActual = previa;
         mensaje(e.message, 'error', 'mensajeRifas');
       });
+  }
+
+  /**
+   * El editor de la fecha del sorteo, abierto desde la tarjeta de la rifa.
+   *
+   * Va dentro de la tarjeta y no en una ventana aparte porque hay que ver
+   * contra qué se compara: el nombre, la serie y la fecha que tiene ahora
+   * quedan a la vista mientras se teclea la nueva.
+   */
+  function editorDeFecha(r, fila, boton) {
+    if (fila.querySelector('.editor-fecha')) { return; }   // ya está abierto
+    boton.disabled = true;
+
+    var caja = document.createElement('div');
+    caja.className = 'editor-fecha';
+
+    var rotulo = document.createElement('label');
+    rotulo.className = 'campo';
+    var texto = document.createElement('span');
+    texto.textContent = 'Nueva fecha y hora del sorteo';
+    var campo = document.createElement('input');
+    campo.type = 'datetime-local';
+    campo.value = paraCampoLocal(r.fecha_sorteo);
+    rotulo.appendChild(texto);
+    rotulo.appendChild(campo);
+    caja.appendChild(rotulo);
+
+    // Que quede dicho qué pasa y qué no: el miedo del cliente era que al
+    // mover la hora se le avisara solo a los participantes.
+    var nota = document.createElement('p');
+    nota.className = 'nota';
+    nota.textContent = 'Solo cambia el cronómetro de la pantalla del ' +
+      'participante. No se manda ningún aviso: eso lo decides tú. Los ' +
+      'boletos ya impresos siguen valiendo —no llevan la hora.';
+    caja.appendChild(nota);
+
+    var botones = document.createElement('div');
+    botones.className = 'rifa-acciones';
+
+    var guardar = document.createElement('button');
+    guardar.className = 'boton';
+    guardar.textContent = 'Guardar la fecha';
+
+    var cancelar = document.createElement('button');
+    cancelar.className = 'boton fantasma chico';
+    cancelar.textContent = 'Cancelar';
+
+    function cerrar() { caja.remove(); boton.disabled = false; }
+    cancelar.addEventListener('click', cerrar);
+
+    guardar.addEventListener('click', function () {
+      var valor = campo.value;
+      if (!valor) {
+        mensaje('Escribe la fecha y la hora nuevas.', 'error', 'mensajeRifas');
+        return;
+      }
+      guardar.disabled = true;
+      mensaje('Moviendo el sorteo…', '', 'mensajeRifas');
+      llamar('mover_sorteo', { rifa: r.id, fecha_sorteo: conZona(valor) })
+        .then(function (datos) {
+          cerrar();
+          // Si es la rifa que se está manejando, el cronómetro de arriba
+          // tiene que moverse YA: que la tarjeta diga una hora y la
+          // cabecera otra es justo la confusión que esto viene a quitar.
+          var refresco = r.id === rifaActual
+            ? llamar('estado').then(pintar)
+            : Promise.resolve();
+          return refresco.then(function () {
+            return cargarRifas('«' + r.nombre + '» se sorteará el ' +
+              fecha(datos.rifa.fecha_sorteo) + '.');
+          });
+        })
+        .catch(function (e) {
+          guardar.disabled = false;
+          mensaje(e.message, 'error', 'mensajeRifas');
+        });
+    });
+
+    botones.appendChild(guardar);
+    botones.appendChild(cancelar);
+    caja.appendChild(botones);
+    fila.appendChild(caja);
+    campo.focus();
   }
 
   // ------------------------------------------------------------------
@@ -825,6 +919,30 @@
                           +partes.hour % 24, +partes.minute, +partes.second);
     var desfase = enZona - comoUtc;
     return new Date(comoUtc - desfase).toISOString();
+  }
+
+  /**
+   * Lo contrario de `conZona`: de una fecha guardada al valor que entiende
+   * un campo `datetime-local`, leída en la zona del evento.
+   *
+   * Se arma pieza por pieza con `formatToParts` en vez de pedirle a un
+   * idioma que la escriba con el formato correcto. Un `toISOString()` a
+   * secas daría la hora UTC —seis horas corridas para el cliente— y meter
+   * mal la hora en el campo es exactamente el error que esta pantalla
+   * existe para arreglar.
+   */
+  function paraCampoLocal(iso) {
+    var d = new Date(iso);
+    if (isNaN(d.getTime())) { return ''; }
+    var partes = new Intl.DateTimeFormat('en-US', {
+      timeZone: CFG.zonaHoraria || undefined, hour12: false,
+      year: 'numeric', month: '2-digit', day: '2-digit',
+      hour: '2-digit', minute: '2-digit',
+    }).formatToParts(d).reduce(function (acc, x) { acc[x.type] = x.value; return acc; }, {});
+    // `hour12: false` puede dar «24» a medianoche en algunos navegadores.
+    var hora = String(+partes.hour % 24).padStart(2, '0');
+    return partes.year + '-' + partes.month + '-' + partes.day + 'T' +
+           hora + ':' + partes.minute;
   }
 
   // ------------------------------------------------------------------
