@@ -319,8 +319,12 @@ y parece que se perdió todo: no es cierto**, los datos se cargan en
   minutos.
 
 Supabase manda **dos correos** al dueño: un aviso una semana antes y otro al
-pausarse. No los ignores. Y hay **90 días** para restaurar un proyecto pausado;
-pasados esos, solo queda descargar un respaldo.
+pausarse. No los ignores. Y hay **un año** para restaurar un proyecto pausado
+desde el propio panel de Supabase; pasado ese plazo ya no se puede desde ahí,
+pero los datos no se pierden: se descargan los respaldos y se montan en un
+proyecto nuevo. (Aquí decía «90 días», que es lo que anunció un changelog de
+2024. La documentación de hoy dice un año; comprobado el 29 de noviembre de
+2026.)
 
 ## La cuenta de Supabase: un proyecto por trabajo (29 de noviembre de 2026)
 
@@ -359,8 +363,9 @@ Comprobado en la documentación de Supabase (noviembre de 2026):
    dos activos, y eso alcanza para el proyecto de verdad más uno temporal.
 2. **Trabajo terminado → se borra el proyecto, no se deja pausado para
    siempre.** Pausado no estorba al cupo, pero sí acumula cosas que nadie
-   recuerda. Un proyecto pausado se puede restaurar **90 días**; pasados esos,
-   solo queda el respaldo.
+   recuerda. Un proyecto pausado se puede restaurar **un año** desde el panel
+   de Supabase; pasado eso, los datos siguen ahí pero hay que bajarse los
+   respaldos y montarlos en un proyecto nuevo.
 3. **El nombre dice de qué es y de quién.** `rifas` está bien.
    `killspree2704's Project` no dice nada, y a los tres meses nadie sabe si se
    puede borrar.
