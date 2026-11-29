@@ -439,10 +439,13 @@
       hoja.addEventListener('click', function () { pedirHoja(r.id, hoja, abrirHoja); });
       acciones.appendChild(hoja);
 
-      // Mover la hora del sorteo: solo mientras no haya ganador. Después
-      // ya no es corregir un plan, es reescribir cuándo pasó algo, y el
-      // servidor lo rechaza igual aunque este botón se colara.
-      if (!r.folio_ganador) {
+      // Mover la hora del sorteo: solo mientras la rifa siga viva. Con
+      // ganador ya no es corregir un plan, es reescribir cuándo pasó algo.
+      // Y cerrada sin ganador tampoco: la pantalla del participante trata
+      // `cerrado` como final y deja de preguntar, así que moverle la fecha
+      // no movería ni un reloj. El servidor rechaza las dos aunque este
+      // botón se colara.
+      if (!r.folio_ganador && r.estado !== 'cerrado') {
         var mover = document.createElement('button');
         mover.className = 'boton fantasma chico';
         mover.textContent = 'Cambiar fecha';

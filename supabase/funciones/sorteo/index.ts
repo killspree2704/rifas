@@ -945,12 +945,28 @@ Deno.serve(async (req) => {
     const nueva = new Date(cruda).toISOString();
 
     const { data: antes } = await db
-      .from("rifas").select("id, nombre, fecha_sorteo, folio_ganador")
+      .from("rifas").select("id, nombre, fecha_sorteo, folio_ganador, estado")
       .eq("id", rifaPedida).maybeSingle();
     if (!antes) return responder({ error: "rifa no encontrada" }, 404);
     if (antes.folio_ganador) {
       return responder(
         { error: "esta rifa ya tiene ganador: su fecha ya no se mueve" }, 409);
+    }
+    // Una rifa se puede cerrar SIN ganador —se suspende, se pospone, o
+    // simplemente se cierra—, y a esas tampoco se les mueve la fecha. No es
+    // remilgo: la pantalla del participante trata `cerrado` como final, deja
+    // de preguntar al servidor y se queda en «Rifa cerrada» para siempre.
+    // Cambiarle la fecha por debajo movería el dato sin mover ni un reloj de
+    // los que esto viene a arreglar, y encima parecería que funcionó.
+    //
+    // Reabrir una rifa cerrada es otra cosa distinta —y hoy ni siquiera
+    // despertaría a las pantallas que ya dejaron de preguntar—, así que no
+    // se hace aquí a escondidas.
+    if (antes.estado === "cerrado") {
+      return responder({
+        error: "esta rifa está cerrada: su fecha ya no se mueve. " +
+          "Si hay que volver a sortearla, crea una rifa nueva.",
+      }, 409);
     }
     if (antes.fecha_sorteo && new Date(antes.fecha_sorteo).toISOString() === nueva) {
       return responder({ error: "esa ya es la fecha del sorteo" }, 400);
@@ -958,13 +974,14 @@ Deno.serve(async (req) => {
 
     const { data, error } = await db
       .from("rifas").update({ fecha_sorteo: nueva })
-      .eq("id", rifaPedida).is("folio_ganador", null)
+      .eq("id", rifaPedida).is("folio_ganador", null).neq("estado", "cerrado")
       .select("id, nombre, serie, estado, activa, folio_ganador, fecha_sorteo")
       .maybeSingle();
     if (error) return responder({ error: error.message }, 400);
     if (!data) {
+      // Se reveló o se cerró entre la lectura de arriba y esta escritura.
       return responder(
-        { error: "esta rifa ya tiene ganador: su fecha ya no se mueve" }, 409);
+        { error: "esta rifa se acaba de cerrar o revelar: su fecha ya no se mueve" }, 409);
     }
     // Queda en la bitácora de dónde a dónde se movió: es lo que permite
     // explicar después por qué un sorteo salió a una hora distinta de la

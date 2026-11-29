@@ -1468,6 +1468,27 @@ await ctxD.close();
   ok('una rifa con ganador no ofrece siquiera el botón de cambiar fecha',
      (await tarjeta('Rifa de estreno').getByText('Cambiar fecha').count()) === 0);
 
+  // Una rifa CERRADA sin ganador tampoco. Existe de verdad —se suspende, se
+  // pospone, o simplemente se cierra— y es el caso traicionero: la pantalla
+  // del participante trata `cerrado` como final, deja de preguntar al
+  // servidor y se queda en «Rifa cerrada». Moverle la fecha cambiaría el
+  // dato sin mover ni un reloj, y encima parecería que funcionó.
+  ok('una rifa cerrada sin ganador tampoco ofrece el botón',
+     (await tarjeta('Rifa suspendida').getByText('Cambiar fecha').count()) === 0);
+
+  // Y el servidor la rechaza aunque alguien llame sin pasar por el botón.
+  const rechazo = await fetch(BASE + '/functions/v1/sorteo', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({
+      accion: 'mover_sorteo', rifa: 'suspendida', clave: 'secreta',
+      fecha_sorteo: '2027-06-01T18:00:00.000Z',
+    }),
+  });
+  const dichoRechazo = await rechazo.json();
+  ok('y el servidor la rechaza aunque no se pase por el botón',
+     rechazo.status === 409 && /cerrada/i.test(dichoRechazo.error || ''),
+     rechazo.status + ' · ' + (dichoRechazo.error || ''));
+
   // --- La que sí ---
   const laQueSeMueve = 'BONO GANA HOY';
   await tarjeta(laQueSeMueve).getByText('Cambiar fecha').click();

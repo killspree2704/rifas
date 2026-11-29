@@ -455,7 +455,11 @@ function sorteo(cuerpo) {
     }
     if (!rm) return [404, { error: 'rifa no encontrada' }];
     if (rm.folio_ganador) {
-      return [409, { error: 'esta rifa ya tiene ganador: su fecha ya no se mueve' }];
+      return [409, { error: 'esta rifa ya tiene ganador: su fecha no se mueve' }];
+    }
+    if (rm.estado === 'cerrado') {
+      return [409, { error: 'esta rifa está cerrada: su fecha ya no se mueve. ' +
+        'Si hay que volver a sortearla, crea una rifa nueva.' }];
     }
     const nueva = new Date(cruda).toISOString();
     if (rm.fecha_sorteo && new Date(rm.fecha_sorteo).toISOString() === nueva) {
