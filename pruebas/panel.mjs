@@ -1791,6 +1791,28 @@ await ctxD.close();
   ok('al reintentar sí ve que está al aire y pide confirmación',
      alReintentar.al_aire === true, JSON.stringify(alReintentar));
 
+  // --- Dos paneles guardando la misma rifa: ni se pisan, ni miente la bitácora ---
+  //
+  // Los dos leen la misma hora. Si el segundo escribiera encima sin más,
+  // perdería el cambio del primero —eso se puede rehacer— pero además
+  // anotaría que la movió DESDE una hora que ya no era la suya. Y esa
+  // bitácora existe justo para explicar por qué un sorteo salió a otra hora:
+  // una que miente es peor que no tenerla.
+  const antesDeLaPisada = await (await fetch(BASE + '/__movidas')).json();
+  await fetch(BASE + '/__otra-fecha-al-guardar');
+  const pisando = await llamar2({
+    accion: 'mover_sorteo', rifa: 'bono-foto', bajar_del_aire: true,
+    fecha_sorteo: new Date(Date.now() + 55 * 24 * 60 * 60 * 1000).toISOString(),
+  });
+  ok('si otro panel guardó primero, el segundo no pisa su cambio',
+     pisando.estado_cambiado === true, JSON.stringify(pisando));
+  ok('y el aviso menciona que pudo moverla otro aparato',
+     /otro aparato/i.test(pisando.error || ''), pisando.error);
+  const despuesDeLaPisada = await (await fetch(BASE + '/__movidas')).json();
+  ok('y no se anotó una movida con una hora de origen falsa',
+     despuesDeLaPisada.length === antesDeLaPisada.length,
+     antesDeLaPisada.length + ' -> ' + despuesDeLaPisada.length);
+
   await ctxR.close();
   ok('sin errores de JavaScript en la carrera con la lista vieja',
      errR.length === 0, errR.join(' | '));

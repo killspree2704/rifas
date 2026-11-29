@@ -201,6 +201,8 @@ const movidas = [];
 
 // Interruptor de un solo uso, solo para pruebas: ver `/__al-aire-al-guardar`.
 let alAireAntesDeEscribir = false;
+// Igual, para simular que OTRO panel guardó su fecha primero.
+let otraFechaAntesDeEscribir = false;
 
 function rifaDe(id) { return rifas.find((r) => r.id === id); }
 
@@ -464,6 +466,7 @@ function sorteo(cuerpo) {
     // comprobara contra el estado de cada momento, la carrera de abajo no
     // se podría reproducir y la prueba no probaría nada.
     const estadoLeido = rm.estado;
+    const fechaLeida = rm.fecha_sorteo;
 
     if (rm.folio_ganador) {
       return [409, { error: 'esta rifa ya tiene ganador: su fecha no se mueve' }];
@@ -492,14 +495,19 @@ function sorteo(cuerpo) {
       rm.estado = 'en_vivo';
       rm.transmite_desde = 'otro aparato';
     }
+    if (otraFechaAntesDeEscribir) {
+      otraFechaAntesDeEscribir = false;
+      rm.fecha_sorteo = new Date(Date.parse(rm.fecha_sorteo) + 3600000).toISOString();
+    }
 
-    // La escritura condicionada: si el estado ya no es el que se leyó, lo
+    // La escritura condicionada a TODO lo leído, igual que el servidor de
+    // verdad: si el estado o la fecha ya no son los que se leyeron, lo
     // comprobado arriba no vale para la rifa de ahora y no se guarda nada.
-    if (rm.estado !== estadoLeido) {
+    if (rm.estado !== estadoLeido || rm.fecha_sorteo !== fechaLeida) {
       return [409, { estado_cambiado: true,
         error: 'la rifa cambió mientras se guardaba —puede que la hayan ' +
-          'revelado, cerrado o puesto al aire—. No se movió nada: vuelve a ' +
-          'intentarlo.' }];
+          'revelado, cerrado, puesto al aire, o movido desde otro aparato—. ' +
+          'No se movió nada: vuelve a intentarlo.' }];
     }
 
     movidas.push({ rifa: rm.id, de: rm.fecha_sorteo, a: nueva,
@@ -593,6 +601,14 @@ http.createServer((req, res) => {
   // hubiera abierto la transmisión en ese preciso hueco.
   if (url.pathname === '/__al-aire-al-guardar') {
     alAireAntesDeEscribir = true;
+    res.writeHead(204); res.end();
+    return;
+  }
+  // Solo para las pruebas: hace que la SIGUIENTE llamada a `mover_sorteo`
+  // encuentre la fecha ya cambiada justo antes de escribir, como si otro
+  // panel hubiera guardado la suya en ese hueco.
+  if (url.pathname === '/__otra-fecha-al-guardar') {
+    otraFechaAntesDeEscribir = true;
     res.writeHead(204); res.end();
     return;
   }

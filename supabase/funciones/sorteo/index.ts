@@ -1029,27 +1029,44 @@ Deno.serve(async (req) => {
       cambios.transmite_en = null;
     }
 
-    const { data, error } = await db
+    // La escritura se condiciona a TODO lo que se leyó, no solo al id.
+    //
+    //   * `folio_ganador` y `estado`: las comprobaciones de arriba valen para
+    //     lo que se leyó. Si la revelan, la cierran o la ponen al aire en el
+    //     hueco entre leer y escribir, esas comprobaciones ya no aplican a la
+    //     rifa de ahora. Sin esto, una rifa que acabara de salir al aire se
+    //     movía saltándose la confirmación.
+    //   * `fecha_sorteo`: si dos paneles leen la misma hora y los dos
+    //     guardan, el segundo pisaría al primero y ANOTARÍA EN LA BITÁCORA
+    //     que la movió desde una hora que ya no era la suya. El cambio
+    //     perdido se puede rehacer; una bitácora que miente, no — y existe
+    //     precisamente para explicar por qué un sorteo salió a otra hora.
+    //
+    // Si algo cambió no hay fila que actualizar, no se toca nada, y quien
+    // llamó reintenta leyendo el estado de ahora.
+    let escritura = db
       .from("rifas").update(cambios)
-      // `eq("estado", antes.estado)`: la escritura se condiciona al estado que
-      // se LEYÓ. Con `neq("estado","cerrado")` quedaba una rendija —si la
-      // rifa salía al aire entre la lectura y esta línea, `volviendoDelAire`
-      // ya valía false y se guardaba la fecha dejándola al aire, saltándose
-      // la confirmación—. Si cambió, no hay fila que actualizar y se avisa.
-      // Cubre también que la revelen o la cierren en ese mismo hueco.
-      .eq("id", rifaPedida).is("folio_ganador", null).eq("estado", antes.estado)
+      .eq("id", rifaPedida)
+      .is("folio_ganador", null)
+      .eq("estado", antes.estado);
+    // Un `eq` contra null nunca casa en SQL; para eso está `is`.
+    escritura = antes.fecha_sorteo === null
+      ? escritura.is("fecha_sorteo", null)
+      : escritura.eq("fecha_sorteo", antes.fecha_sorteo);
+
+    const { data, error } = await escritura
       .select("id, nombre, serie, estado, activa, folio_ganador, fecha_sorteo")
       .maybeSingle();
     if (error) return responder({ error: error.message }, 400);
     if (!data) {
-      // La rifa cambió entre la lectura y la escritura: la revelaron, la
-      // cerraron o la pusieron al aire. No se tocó nada; reintentar vuelve a
-      // pasar por todas las comprobaciones con el estado de ahora.
+      // La rifa cambió entre la lectura y la escritura. No se tocó nada;
+      // reintentar vuelve a pasar por todas las comprobaciones con lo que
+      // haya ahora.
       return responder({
         estado_cambiado: true,
         error: "la rifa cambió mientras se guardaba —puede que la hayan " +
-          "revelado, cerrado o puesto al aire—. No se movió nada: vuelve a " +
-          "intentarlo.",
+          "revelado, cerrado, puesto al aire, o movido desde otro aparato—. " +
+          "No se movió nada: vuelve a intentarlo.",
       }, 409);
     }
     // Queda en la bitácora de dónde a dónde se movió: es lo que permite
