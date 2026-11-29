@@ -90,3 +90,21 @@ revoke execute on function public.registrar_fallo_clave(integer, integer)
   from public, anon, authenticated;
 revoke execute on function public.limpiar_candado_clave()
   from public, anon, authenticated;
+
+-- Y se le devuelve explícitamente a quien SÍ las llama. En este proyecto
+-- `service_role` ya tenía permiso propio —Supabase lo concede al crear la
+-- función, aparte del de PUBLIC—, así que los revoke de arriba no le
+-- quitaron nada. Pero eso es una comodidad de Supabase, no una garantía: en
+-- una base donde el permiso le viniera solo heredado de PUBLIC, quitárselo a
+-- PUBLIC se lo quitaría también.
+--
+-- Y el fallo apenas se vería. La función de borde no rompe la petición si
+-- estas llamadas fallan —negarle la entrada a quien puso bien la clave por
+-- un contador sería peor—, así que el candado dejaría de contar los intentos
+-- fallidos y la protección contra fuerza bruta quedaría apagada con todo
+-- funcionando por fuera. Desde hoy al menos lo grita en el registro. Dos
+-- líneas idempotentes a cambio de no depender de nada de eso.
+grant execute on function public.registrar_fallo_clave(integer, integer)
+  to service_role;
+grant execute on function public.limpiar_candado_clave()
+  to service_role;

@@ -85,12 +85,31 @@ async function candadoBloqueadoHasta(): Promise<Date | null> {
   return hasta.getTime() > Date.now() ? hasta : null;
 }
 
+/*
+ * Las dos de abajo no rompen la petición si fallan —negarle la entrada a
+ * quien puso bien la clave porque no se pudo limpiar un contador sería peor
+ * que el problema—, pero tampoco se callan.
+ *
+ * Callarse era el riesgo de verdad: si un día estas llamadas dejaran de
+ * funcionar (un permiso retirado de más, por ejemplo), el candado dejaría de
+ * contar los intentos fallidos y la protección contra fuerza bruta quedaría
+ * apagada sin que nada lo dijera. Un error en el registro no lo arregla
+ * solo, pero al menos se puede ver.
+ */
 async function registrarFalloClave() {
-  await db.rpc("registrar_fallo_clave", { umbral: CANDADO_UMBRAL, minutos: CANDADO_MINUTOS });
+  const { error } = await db.rpc("registrar_fallo_clave", {
+    umbral: CANDADO_UMBRAL, minutos: CANDADO_MINUTOS,
+  });
+  if (error) {
+    console.error("CANDADO SIN CONTAR: no se pudo anotar el fallo de clave:", error.message);
+  }
 }
 
 async function limpiarCandadoClave() {
-  await db.rpc("limpiar_candado_clave");
+  const { error } = await db.rpc("limpiar_candado_clave");
+  if (error) {
+    console.error("CANDADO: no se pudo limpiar la racha de fallos:", error.message);
+  }
 }
 
 async function anotar(rifa: string, evento: string, detalle: unknown) {
